@@ -66,6 +66,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => null,
                 'nbResults' => 20,
                 'batchSize' => 500,
@@ -91,6 +92,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://meilisearch:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'nbResults' => 40,
                 'batchSize' => 100,
@@ -122,6 +124,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'nbResults' => 20,
                 'batchSize' => 500,
@@ -189,6 +192,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'indices' => [
                     [
@@ -246,6 +250,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'indices' => [
                     [
@@ -290,6 +295,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'indices' => [
                     [
@@ -336,6 +342,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'indices' => [
                     [
@@ -373,6 +380,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => null,
                 'indices' => [],
                 'nbResults' => 20,
@@ -399,6 +407,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'nbResults' => 20,
                 'batchSize' => 500,
@@ -449,6 +458,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => 'sf_',
                 'nbResults' => 20,
                 'batchSize' => 500,
@@ -487,6 +497,7 @@ final class ConfigurationTest extends KernelTestCase
             ],
             'expectedConfig' => [
                 'url' => 'http://localhost:7700',
+                'api_key' => null,
                 'prefix' => null,
                 'nbResults' => 20,
                 'batchSize' => 500,
