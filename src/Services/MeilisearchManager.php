@@ -235,9 +235,21 @@ final class MeilisearchManager implements SearchManagerInterface
         foreach ($hits as $hit) {
             $documentId = (string) $hit[$primaryKey];
 
-            if (isset($objectsById[$documentId])) {
-                $results[] = $objectsById[$documentId];
+            if (!isset($objectsById[$documentId])) {
+                continue;
             }
+
+            $object = $objectsById[$documentId];
+
+            // An index configured for a parent class holds every subclass that resolves to it,
+            // so the engine also matches the siblings of the class being searched. Dropping them
+            // keeps SearchResults<T> true to its type parameter. The counts the engine reports
+            // still describe the whole index; see #459.
+            if (!$object instanceof $className) {
+                continue;
+            }
+
+            $results[] = $object;
         }
 
         $response['hits'] = $results;
