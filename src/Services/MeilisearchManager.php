@@ -18,6 +18,7 @@ use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchableObject;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Contracts\Task;
+use Meilisearch\Exceptions\ExceptionInterface;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -220,6 +221,7 @@ final class MeilisearchManager implements SearchManagerInterface
      * @return list<SearchResults<object>>
      *
      * @throws NotSearchableException
+     * @throws ExceptionInterface
      */
     public function multiSearch(array $queries): array
     {
