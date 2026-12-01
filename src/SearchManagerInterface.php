@@ -69,6 +69,7 @@ interface SearchManagerInterface
      * @return list<SearchResults<object>>
      *
      * @throws NotSearchableException
+     * @throws ExceptionInterface
      */
     public function multiSearch(array $queries): array;
 
