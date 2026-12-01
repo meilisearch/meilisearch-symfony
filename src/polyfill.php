@@ -7,6 +7,7 @@ namespace Meilisearch\Contracts {
     use Meilisearch\Contracts\TaskDetails\DocumentDeletionDetails;
     use Meilisearch\Contracts\TaskDetails\DocumentEditionDetails;
     use Meilisearch\Contracts\TaskDetails\DumpCreationDetails;
+    use Meilisearch\Contracts\TaskDetails\IndexCompactionDetails;
     use Meilisearch\Contracts\TaskDetails\IndexCreationDetails;
     use Meilisearch\Contracts\TaskDetails\IndexDeletionDetails;
     use Meilisearch\Contracts\TaskDetails\IndexSwapDetails;
@@ -17,7 +18,7 @@ namespace Meilisearch\Contracts {
     use Meilisearch\Contracts\TaskDetails\UnknownTaskDetails;
     use Meilisearch\Exceptions\LogicException;
 
-    if (!class_exists(TaskStatus::class, false)) {
+    if (!class_exists(TaskStatus::class)) {
         enum TaskStatus: string
         {
             case Canceled = 'canceled';
@@ -29,7 +30,7 @@ namespace Meilisearch\Contracts {
         }
     }
 
-    if (!class_exists(TaskType::class, false)) {
+    if (!class_exists(TaskType::class)) {
         enum TaskType: string
         {
             case IndexCreation = 'indexCreation';
@@ -44,7 +45,21 @@ namespace Meilisearch\Contracts {
             case TaskCancelation = 'taskCancelation';
             case TaskDeletion = 'taskDeletion';
             case SnapshotCreation = 'snapshotCreation';
+            case NetworkTopologyChange = 'networkTopologyChange';
+            case IndexCompaction = 'indexCompaction';
+            case DsrUpdate = 'dsrUpdate';
+            case DsrClear = 'dsrClear';
             case Unknown = 'unknown';
+        }
+    }
+
+    if (!class_exists(MultiSearchQuery::class)) {
+        /**
+         * Only the name is needed: the bundle sends its payload through
+         * {@see \Meilisearch\Bundle\VerbatimMultiSearchQuery}.
+         */
+        class MultiSearchQuery extends SearchQuery
+        {
         }
     }
 
@@ -61,7 +76,7 @@ namespace Meilisearch\Contracts {
         }
     }
 
-    if (!class_exists(TaskError::class, false)) {
+    if (!class_exists(TaskError::class)) {
         final class TaskError
         {
             /**
@@ -98,7 +113,7 @@ namespace Meilisearch\Contracts {
         }
     }
 
-    if (!class_exists(Task::class, false)) {
+    if (!class_exists(Task::class)) {
         final class Task implements \ArrayAccess
         {
             /**
@@ -264,6 +279,11 @@ namespace Meilisearch\Contracts {
                 $details = $data['details'] ?? null;
                 $type = TaskType::tryFrom($data['type']) ?? TaskType::Unknown;
 
+                // A known task type with empty details carries no details object
+                if ([] === $details) {
+                    $details = null;
+                }
+
                 return new self(
                     $data['taskUid'] ?? $data['uid'],
                     $data['indexUid'] ?? null,
@@ -287,9 +307,10 @@ namespace Meilisearch\Contracts {
                         TaskType::DumpCreation => null !== $details ? DumpCreationDetails::fromArray($details) : null,
                         TaskType::TaskCancelation => null !== $details ? TaskCancelationDetails::fromArray($details) : null,
                         TaskType::TaskDeletion => null !== $details ? TaskDeletionDetails::fromArray($details) : null,
-                        // It’s intentional that SnapshotCreation tasks don’t have a details object
-                        // (no SnapshotCreationDetails exists and tests don’t exercise any details)
-                        TaskType::SnapshotCreation => null,
+                        // It’s intentional that these task types don’t have a details object
+                        // (meilisearch-php defines no matching TaskDetails class for them)
+                        TaskType::SnapshotCreation, TaskType::NetworkTopologyChange, TaskType::DsrUpdate, TaskType::DsrClear => null,
+                        TaskType::IndexCompaction => null !== $details ? IndexCompactionDetails::fromArray($details) : null,
                         TaskType::Unknown => UnknownTaskDetails::fromArray($details ?? []),
                     },
                     \array_key_exists('error', $data) && null !== $data['error'] ? TaskError::fromArray($data['error']) : null,
@@ -304,7 +325,7 @@ namespace Meilisearch\Contracts {
 namespace Meilisearch\Contracts\TaskDetails {
     use Meilisearch\Contracts\TaskDetails;
 
-    if (!class_exists(DocumentAdditionOrUpdateDetails::class, false)) {
+    if (!class_exists(DocumentAdditionOrUpdateDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     receivedDocuments: non-negative-int,
@@ -333,7 +354,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(DocumentDeletionDetails::class, false)) {
+    if (!class_exists(DocumentDeletionDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     providedIds?: non-negative-int,
@@ -366,7 +387,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(DocumentEditionDetails::class, false)) {
+    if (!class_exists(DocumentEditionDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     context: array<non-empty-string, scalar|null>,
@@ -403,7 +424,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(DumpCreationDetails::class, false)) {
+    if (!class_exists(DumpCreationDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     dumpUid: non-empty-string|null
@@ -428,7 +449,36 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(IndexCreationDetails::class, false)) {
+    if (!class_exists(IndexCompactionDetails::class)) {
+        /**
+         * @implements TaskDetails<array{
+         *     preCompactionSize: non-empty-string,
+         *     postCompactionSize: non-empty-string
+         * }>
+         */
+        final class IndexCompactionDetails implements TaskDetails
+        {
+            /**
+             * @param non-empty-string $preCompactionSize
+             * @param non-empty-string $postCompactionSize
+             */
+            public function __construct(
+                public readonly string $preCompactionSize,
+                public readonly string $postCompactionSize,
+            ) {
+            }
+
+            public static function fromArray(array $data): self
+            {
+                return new self(
+                    $data['preCompactionSize'],
+                    $data['postCompactionSize'],
+                );
+            }
+        }
+    }
+
+    if (!class_exists(IndexCreationDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     primaryKey: non-empty-string|null
@@ -453,7 +503,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(IndexDeletionDetails::class, false)) {
+    if (!class_exists(IndexDeletionDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     deletedDocuments: non-negative-int|null
@@ -478,7 +528,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(IndexSwapDetails::class, false)) {
+    if (!class_exists(IndexSwapDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     swaps: array<array{indexes: mixed, rename: bool}>
@@ -503,7 +553,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(IndexUpdateDetails::class, false)) {
+    if (!class_exists(IndexUpdateDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     primaryKey: non-empty-string|null
@@ -528,7 +578,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(SettingsUpdateDetails::class, false)) {
+    if (!class_exists(SettingsUpdateDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     dictionary?: list<string>,
@@ -671,7 +721,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(TaskCancelationDetails::class, false)) {
+    if (!class_exists(TaskCancelationDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     matchedTasks: non-negative-int|null,
@@ -704,7 +754,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(TaskDeletionDetails::class, false)) {
+    if (!class_exists(TaskDeletionDetails::class)) {
         /**
          * @implements TaskDetails<array{
          *     matchedTasks: non-negative-int|null,
@@ -737,7 +787,7 @@ namespace Meilisearch\Contracts\TaskDetails {
         }
     }
 
-    if (!class_exists(UnknownTaskDetails::class, false)) {
+    if (!class_exists(UnknownTaskDetails::class)) {
         /**
          * @implements TaskDetails<array<mixed>>
          */
@@ -760,7 +810,7 @@ namespace Meilisearch\Contracts\TaskDetails {
 }
 
 namespace Meilisearch\Exceptions {
-    if (!class_exists(LogicException::class, false)) {
+    if (!class_exists(LogicException::class)) {
         final class LogicException extends \LogicException implements ExceptionInterface
         {
         }

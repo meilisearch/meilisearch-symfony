@@ -7,6 +7,7 @@ namespace Meilisearch\Bundle;
 use Meilisearch\Client;
 use Meilisearch\Contracts\Http;
 use Meilisearch\Contracts\Task;
+use Meilisearch\Endpoints\Index;
 use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Exceptions\TimeOutException;
 
@@ -17,11 +18,35 @@ use function Meilisearch\partial;
  *     hits: array<int, mixed>,
  *     query: string,
  *     processingTimeMs: int,
- *     limit: int,
- *     offset: int,
- *     estimatedTotalHits: int,
- *     requestUid: non-empty-string,
- *     nbHits: int
+ *     limit?: int,
+ *     offset?: int,
+ *     estimatedTotalHits?: int,
+ *     nbHits?: int,
+ *     page?: int,
+ *     hitsPerPage?: int,
+ *     totalHits?: int,
+ *     totalPages?: int,
+ *     semanticHitCount?: int,
+ *     facetDistribution?: array<string, mixed>,
+ *     facetStats?: array<string, mixed>,
+ *     requestUid?: non-empty-string
+ * }
+ * @phpstan-type IndexStats array{
+ *     numberOfDocuments: int,
+ *     indexSize: int,
+ *     usedIndexSize: int,
+ *     rawDocumentDbSize: int,
+ *     avgDocumentSize: int,
+ *     isIndexing: bool,
+ *     numberOfEmbeddings: int,
+ *     numberOfEmbeddedDocuments: int,
+ *     fieldDistribution: array<string, int>
+ * }
+ * @phpstan-type Stats array{
+ *     databaseSize: int,
+ *     usedDatabaseSize: int,
+ *     lastUpdate: non-empty-string|null,
+ *     indexes: array<non-empty-string, IndexStats>
  * }
  */
 final class Engine
@@ -113,6 +138,23 @@ final class Engine
     }
 
     /**
+     * Remove documents from a single index by their ids.
+     *
+     * Unlike {@see self::remove()} this never touches the source entity: only the
+     * already-resolved document ids are needed, which is what the async removal
+     * path relies on to delete documents of already-deleted entities.
+     *
+     * @param non-empty-string $indexUid
+     * @param list<int|string> $ids
+     *
+     * @throws ApiException
+     */
+    public function removeDocuments(string $indexUid, array $ids): Task
+    {
+        return $this->wrapTask($this->client->index($indexUid)->deleteDocuments($ids));
+    }
+
+    /**
      * Clear the records of an index.
      * This method enables you to delete an index’s contents (records).
      * Will fail if the index does not exist.
@@ -133,6 +175,14 @@ final class Engine
     }
 
     /**
+     * Compact an index to reclaim the space of its fragmented database.
+     */
+    public function compact(string $indexUid): Task
+    {
+        return $this->wrapTask($this->http()->post('/indexes/'.$indexUid.'/compact'));
+    }
+
+    /**
      * Method used for querying an index.
      *
      * @param array<mixed> $searchParams
@@ -141,7 +191,24 @@ final class Engine
      */
     public function search(string $query, string $indexUid, array $searchParams): array
     {
-        return $this->client->index($indexUid)->rawSearch('' !== $query ? $query : null, $searchParams);
+        return $this->client->index($indexUid)->rawSearch('' !== $query ? $query : null, $this->verbatim($searchParams));
+    }
+
+    /**
+     * Run several searches in one request.
+     *
+     * @param list<array<string, mixed>> $queries each already carrying its own indexUid
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ApiException
+     */
+    public function multiSearch(array $queries): array
+    {
+        return $this->client->multiSearch(array_map(
+            static fn (array $query): VerbatimMultiSearchQuery => new VerbatimMultiSearchQuery($query),
+            $queries,
+        ));
     }
 
     /**
@@ -151,7 +218,31 @@ final class Engine
      */
     public function count(string $query, string $indexName, array $searchParams): int
     {
-        return $this->client->index($indexName)->search($query, $searchParams)->getHitsCount();
+        return $this->client->index($indexName)->search($query, $this->verbatim($searchParams))->getHitsCount();
+    }
+
+    /**
+     * The 1.x client sends search parameters as they are and only accepts arrays.
+     *
+     * @param array<mixed> $searchParams
+     *
+     * @return array<mixed>|VerbatimSearchQuery
+     */
+    private function verbatim(array $searchParams): array|VerbatimSearchQuery
+    {
+        return class_exists(Index::class) ? new VerbatimSearchQuery($searchParams) : $searchParams;
+    }
+
+    /**
+     * Get the database stats and the stats of every index.
+     *
+     * @return Stats
+     *
+     * @throws ApiException
+     */
+    public function stats(): array
+    {
+        return $this->http()->get('/stats');
     }
 
     private function normalizeId(\Stringable|string|int $id): string|int
@@ -169,9 +260,12 @@ final class Engine
             return $task;
         }
 
-        $http = (new \ReflectionObject($this->client))->getProperty('http')->getValue($this->client);
+        return Task::fromArray($task, partial(self::waitTask(...), $this->http()));
+    }
 
-        return Task::fromArray($task, partial(self::waitTask(...), $http));
+    private function http(): Http
+    {
+        return (new \ReflectionObject($this->client))->getProperty('http')->getValue($this->client);
     }
 
     /**
