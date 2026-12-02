@@ -68,3 +68,4 @@ meilisearch:
 services:
   Meilisearch\Bundle\Tests\Integration\Fixtures\:
     resource: '../Integration/Fixtures/'
+    autowire: true
