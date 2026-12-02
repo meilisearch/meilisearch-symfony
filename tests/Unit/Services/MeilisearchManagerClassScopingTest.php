@@ -1,0 +1,417 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Meilisearch\Bundle\Tests\Unit\Services;
+
+use Meilisearch\Bundle\Contracts\SearchQuery;
+use Meilisearch\Bundle\DataProvider\DataProviderInterface;
+use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
+use Meilisearch\Bundle\Engine;
+use Meilisearch\Bundle\Exception\LogicException;
+use Meilisearch\Bundle\Services\MeilisearchManager;
+use Meilisearch\Bundle\Tests\Entity\Article;
+use Meilisearch\Bundle\Tests\Entity\ContentAggregator;
+use Meilisearch\Bundle\Tests\Entity\ContentItem;
+use Meilisearch\Bundle\Tests\Entity\Podcast;
+use Meilisearch\Bundle\Tests\Entity\Post;
+use Meilisearch\Bundle\Tests\Entity\Publishable;
+use Meilisearch\Client;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
+use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
+
+/**
+ * What a class scoped manager asks the engine for, read off the wire.
+ */
+final class MeilisearchManagerClassScopingTest extends TestCase
+{
+    private const ARTICLE_FILTER = '_meilisearch_class = "Meilisearch\\\\Bundle\\\\Tests\\\\Entity\\\\Article"';
+
+    /**
+     * @var list<non-empty-string>
+     */
+    private array $sentRequests = [];
+
+    /**
+     * @var list<array<mixed>>
+     */
+    private array $sentBodies = [];
+
+    public function testAFullyQualifiedClassNameReachesTheEngineWithItsBackslashesEscaped(): void
+    {
+        $this->createManager()->search(Article::class, 'anything');
+
+        // A filter value is a quoted string, so every backslash of the FQCN - and there is one
+        // per namespace separator - has to arrive doubled or the engine rejects the filter.
+        self::assertSame(
+            '_meilisearch_class = "Meilisearch\\\\Bundle\\\\Tests\\\\Entity\\\\Article"',
+            $this->sentBodies[0]['filter'],
+        );
+        self::assertStringNotContainsString('\\\\\\\\', $this->sentBodies[0]['filter']);
+    }
+
+    public function testAnUnscopedIndexIsAskedForNoFilterAtAll(): void
+    {
+        $this->createManager()->search(Post::class, 'anything');
+
+        self::assertArrayNotHasKey('filter', $this->sentBodies[0]);
+    }
+
+    /**
+     * @param array<mixed> $searchParams
+     */
+    #[DataProvider('provideCallerFilters')]
+    public function testTheFilterOfTheCallerIsNarrowedRatherThanReplaced(array $searchParams, string|array $expected): void
+    {
+        $this->createManager()->search(Article::class, 'anything', $searchParams);
+
+        self::assertSame($expected, $this->sentBodies[0]['filter']);
+    }
+
+    /**
+     * @return iterable<string, array{array<mixed>, string|array<mixed>}>
+     */
+    public static function provideCallerFilters(): iterable
+    {
+        yield 'no filter' => [[], self::ARTICLE_FILTER];
+        yield 'null filter' => [['filter' => null], self::ARTICLE_FILTER];
+        yield 'empty string filter' => [['filter' => ''], self::ARTICLE_FILTER];
+        yield 'empty array filter' => [['filter' => []], self::ARTICLE_FILTER];
+
+        // Parenthesised, so that an OR in the caller's filter keeps binding tighter than the AND.
+        yield 'string filter' => [
+            ['filter' => 'genre = pop OR genre = rock'],
+            '(genre = pop OR genre = rock) AND '.self::ARTICLE_FILTER,
+        ];
+
+        // Meilisearch reads the outer array as a conjunction, so appending to it is the AND.
+        yield 'array filter' => [
+            ['filter' => ['genre = pop', ['a = 1', 'b = 2']]],
+            ['genre = pop', ['a = 1', 'b = 2'], self::ARTICLE_FILTER],
+        ];
+    }
+
+    public function testRawSearchAndCountAreScopedAsWell(): void
+    {
+        $manager = $this->createManager();
+
+        $manager->rawSearch(Article::class, 'anything');
+        $manager->count(Article::class, 'anything');
+
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter']);
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[1]['filter']);
+    }
+
+    public function testEveryMultiSearchQueryIsScopedByItsOwnClass(): void
+    {
+        $this->createManager()->multiSearch([
+            new SearchQuery(Article::class, 'first'),
+            new SearchQuery(Podcast::class, 'second'),
+            new SearchQuery(Post::class, 'third'),
+        ]);
+
+        $queries = $this->sentBodies[0]['queries'];
+
+        self::assertSame(self::ARTICLE_FILTER, $queries[0]['filter']);
+        self::assertSame('_meilisearch_class = "Meilisearch\\\\Bundle\\\\Tests\\\\Entity\\\\Podcast"', $queries[1]['filter']);
+        self::assertArrayNotHasKey('filter', $queries[2]);
+    }
+
+    public function testClearingAScopedClassDeletesItsDocumentsInsteadOfEmptyingTheIndex(): void
+    {
+        $this->createManager()->clear(Article::class);
+
+        self::assertSame(['POST /indexes/app_content/documents/delete'], $this->sentRequests);
+        self::assertSame(['filter' => self::ARTICLE_FILTER], $this->sentBodies[0]);
+    }
+
+    public function testClearingTheClassAnIndexWasConfiguredForStillEmptiesIt(): void
+    {
+        // Every document of the index carries ContentItem in its hierarchy, so a filter would
+        // match them all: emptying the index is the same answer and one request cheaper.
+        $this->createManager()->clear(ContentItem::class);
+
+        self::assertSame(['DELETE /indexes/app_content/documents'], $this->sentRequests);
+    }
+
+    public function testClearingAnUnscopedClassStillEmptiesTheWholeIndex(): void
+    {
+        $this->createManager()->clear(Post::class);
+
+        self::assertSame(['DELETE /indexes/app_posts/documents'], $this->sentRequests);
+    }
+
+    public function testDeletingAnIndexSharedWithSiblingsIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot delete the index of "'.Article::class.'"');
+
+        $this->createManager()->delete(Article::class);
+    }
+
+    public function testDeletingTheIndexOfTheClassItWasConfiguredForIsAllowed(): void
+    {
+        $this->createManager()->delete(ContentItem::class);
+
+        self::assertSame(['DELETE /indexes/app_content'], $this->sentRequests);
+    }
+
+    public function testDeletingByASubclassOfAnUnscopedIndexIsUntouched(): void
+    {
+        // Post is the only class of its index, but the guard is the scope and not the hierarchy:
+        // an index that opted out keeps answering delete() the way it does today.
+        $this->createManager()->delete(Post::class);
+
+        self::assertSame(['DELETE /indexes/app_posts'], $this->sentRequests);
+    }
+
+    public function testAnAggregatorHandedOverAlreadyBuiltIsScopedByTheEntityInsideIt(): void
+    {
+        $manager = $this->createManager([$this->index('aggregated', ContentAggregator::class, '_meilisearch_class')]);
+
+        $manager->index(new ContentAggregator(new Post('A post'), ['id' => 7], 'id'));
+
+        // Not the wrapper's own hierarchy: classFilter() asks an aggregator index for the
+        // classes it aggregates, so a document carrying ContentAggregator matches nothing.
+        self::assertSame(
+            [Post::class, Publishable::class],
+            $this->sentBodies[0][0]['_meilisearch_class'] ?? null,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function sharedIndexInputOrders(): iterable
+    {
+        yield 'the unscoped entity first' => [false];
+        yield 'the scoped entity first' => [true];
+    }
+
+    #[DataProvider('sharedIndexInputOrders')]
+    public function testTwoConfigurationsSharingAnIndexNameKeepTheirOwnScoping(bool $scopedFirst): void
+    {
+        // Whichever entity arrives first decides the configuration the batch carries, so the
+        // scoping is read off each document and the answer is the same from either end.
+        $manager = $this->createManager([
+            $this->index('shared', Post::class, null),
+            $this->index('shared', Article::class, '_meilisearch_class'),
+        ]);
+
+        $post = new Post('A post');
+        $article = new Article('An article');
+
+        $manager->index($scopedFirst ? [$article, $post] : [$post, $article]);
+
+        $documents = [];
+        foreach ($this->sentBodies as $body) {
+            foreach (array_is_list($body) ? $body : [] as $document) {
+                $documents[$document['id']] = $document;
+            }
+        }
+
+        ksort($documents);
+
+        self::assertSame([1, 2], array_keys($documents), 'one document each, under its own identifier');
+        self::assertArrayNotHasKey('_meilisearch_class', $documents[1]);
+        self::assertSame([Article::class, ContentItem::class], $documents[2]['_meilisearch_class'] ?? null);
+    }
+
+    public function testAnIndexConfiguredForAnInterfaceMatchesTheDocumentsImplementingIt(): void
+    {
+        // getIndicesForEntity() accepts a Post for an index configured for an interface it
+        // implements, so the filter asks for that interface: a hierarchy of classes alone
+        // names nothing the filter can match, and the search returns none of them.
+        $manager = $this->createManager([$this->index('publishable', Publishable::class, '_meilisearch_class')]);
+
+        $manager->index(new Post('A post'));
+        $manager->search(Publishable::class, 'anything');
+
+        self::assertSame([Post::class, Publishable::class], $this->sentBodies[0][0]['_meilisearch_class'] ?? null);
+        self::assertSame(
+            '_meilisearch_class = "Meilisearch\\\\Bundle\\\\Tests\\\\Entity\\\\Publishable"',
+            $this->sentBodies[1]['filter'],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function sharedIndexConfigurationOrders(): iterable
+    {
+        yield 'the scoped configuration first' => [true];
+        yield 'the unscoped configuration first' => [false];
+    }
+
+    #[DataProvider('sharedIndexConfigurationOrders')]
+    public function testADocumentMatchedByTwoConfigurationsOfOneIndexIsWrittenOnceAndKeepsItsClass(bool $scopedFirst): void
+    {
+        // An Article matches both: ContentItem's configuration scopes the shared index, and
+        // Article's own opts out. addDocuments() replaces the whole document, so a second
+        // write strips the class the first one stored, and the order of "indices" decides it.
+        $scoped = $this->index('shared', ContentItem::class, '_meilisearch_class');
+        $unscoped = $this->index('shared', Article::class, null);
+
+        $manager = $this->createManager($scopedFirst ? [$scoped, $unscoped] : [$unscoped, $scoped]);
+
+        $manager->index(new Article('An article'));
+
+        self::assertSame(['POST /indexes/app_shared/documents'], $this->sentRequests);
+
+        $documents = $this->sentBodies[array_key_last($this->sentBodies)];
+
+        self::assertCount(1, $documents, 'one document, not one per configuration');
+        self::assertSame([Article::class, ContentItem::class], $documents[0]['_meilisearch_class'] ?? null);
+    }
+
+    #[DataProvider('sharedIndexConfigurationOrders')]
+    public function testAnAggregatorWritingTheDocumentOfAScopedEntityCarriesItsClassToo(bool $scopedFirst): void
+    {
+        // A Post reaches the shared index twice: as itself, and wrapped in the aggregator that
+        // lists it. Both writes carry the identifier of the same Post, so they are one document,
+        // and a batch size of one splits them into two requests - the last of which decides what
+        // the document is left holding.
+        $scoped = $this->index('shared', Post::class, '_meilisearch_class');
+        $unscoped = $this->index('shared', ContentAggregator::class, null);
+
+        $manager = $this->createManager($scopedFirst ? [$scoped, $unscoped] : [$unscoped, $scoped], 1);
+
+        $manager->index(new Post('A post'));
+
+        self::assertSame(
+            ['POST /indexes/app_shared/documents', 'POST /indexes/app_shared/documents'],
+            $this->sentRequests,
+        );
+
+        $written = array_merge(...$this->sentBodies);
+
+        self::assertSame(
+            ['1', '1'],
+            array_map(static fn (array $document): string => (string) $document['id'], $written),
+            'both writes address one document',
+        );
+
+        foreach ($written as $position => $document) {
+            self::assertSame(
+                [Post::class, Publishable::class],
+                $document['_meilisearch_class'] ?? null,
+                \sprintf('write %d', $position + 1),
+            );
+        }
+    }
+
+    public function testALeadingNamespaceSeparatorIsNotPartOfAFilterValue(): void
+    {
+        // PHP reads "\Foo\Bar" and "Foo\Bar" as one class, so both reach the filter - but the
+        // hierarchy stored on a document never carries the leading separator, and a value that
+        // does matches nothing.
+        $this->createManager()->rawSearch('\\'.Article::class, 'anything');
+
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter']);
+    }
+
+    /**
+     * @param list<array<string, mixed>>|null $indices
+     */
+    private function createManager(?array $indices = null, int $batchSize = 100): MeilisearchManager
+    {
+        $httpClient = $this->createMock(ClientInterface::class);
+        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
+            $path = $request->getUri()->getPath();
+            $this->sentRequests[] = $request->getMethod().' '.$path;
+            $body = (string) $request->getBody();
+            $this->sentBodies[] = '' === $body ? [] : json_decode($body, true, 512, \JSON_THROW_ON_ERROR);
+
+            $payload = match (true) {
+                str_ends_with($path, '/multi-search') => ['results' => array_map(
+                    static fn (array $query): array => self::searchResponse($query['indexUid']),
+                    $this->sentBodies[array_key_last($this->sentBodies)]['queries'],
+                )],
+                str_ends_with($path, '/search') => self::searchResponse('app_content'),
+                default => [
+                    'taskUid' => 1,
+                    'indexUid' => 'app_content',
+                    'status' => 'enqueued',
+                    'type' => 'indexDeletion',
+                    'enqueuedAt' => '2026-01-01T00:00:00Z',
+                ],
+            };
+
+            return new Response(200, ['Content-Type' => 'application/json'], json_encode($payload, \JSON_THROW_ON_ERROR));
+        });
+
+        $provider = $this->createStub(DataProviderInterface::class);
+        $provider->method('getIdentifierValues')->willReturnCallback(
+            static fn (object $object): array => ['id' => $object instanceof Post ? 1 : 2]
+        );
+        $provider->method('normalizeIdentifiers')->willReturnCallback(
+            static fn (array $identifiers): int => $identifiers['id']
+        );
+
+        $registry = $this->createStub(DataProviderRegistryInterface::class);
+        $registry->method('getDataProvider')->willReturn($provider);
+
+        $normalizer = $this->createStub(NormalizerInterface::class);
+        $normalizer->method('normalize')->willReturn(['title' => 'A document']);
+
+        $factory = new Psr17Factory();
+
+        return new MeilisearchManager(
+            $normalizer,
+            new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory)),
+            $this->createStub(PropertyAccessorInterface::class),
+            $registry,
+            [
+                'prefix' => 'app_',
+                'batchSize' => $batchSize,
+                'nbResults' => 20,
+                'indices' => $indices ?? [
+                    $this->index('content', ContentItem::class, '_meilisearch_class'),
+                    $this->index('posts', Post::class, null),
+                ],
+            ],
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function searchResponse(string $indexUid): array
+    {
+        return [
+            'indexUid' => $indexUid,
+            'hits' => [],
+            'query' => '',
+            'processingTimeMs' => 1,
+            'limit' => 20,
+            'offset' => 0,
+            'estimatedTotalHits' => 0,
+        ];
+    }
+
+    /**
+     * @param class-string          $class
+     * @param non-empty-string|null $classAttribute
+     *
+     * @return array<string, mixed>
+     */
+    private function index(string $name, string $class, ?string $classAttribute): array
+    {
+        return [
+            'name' => $name,
+            'prefixed_name' => 'app_'.$name,
+            'class' => $class,
+            'index_if' => null,
+            'enable_serializer_groups' => false,
+            'serializer_groups' => [],
+            'primary_key' => 'id',
+            'class_scoping_attribute' => $classAttribute,
+        ];
+    }
+}

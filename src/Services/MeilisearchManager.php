@@ -12,6 +12,7 @@ use Meilisearch\Bundle\Contracts\SearchQuery;
 use Meilisearch\Bundle\DataProvider\DataProviderInterface;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
 use Meilisearch\Bundle\Engine;
+use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\Exception\NotSearchableException;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Model\SearchResults;
@@ -117,14 +118,25 @@ final class MeilisearchManager implements SearchManagerInterface
                     continue;
                 }
 
-                if (!isset($batches[$indexName])) {
-                    $batches[$indexName] = [
-                        'config' => $indexConfig,
-                        'items' => [],
-                    ];
-                }
+                $batches[$indexName] ??= [
+                    'config' => $indexConfig,
+                    'items' => [],
+                    'scopes' => [],
+                ];
 
-                $batches[$indexName]['items'][] = [
+                // One entity reaches one index through every configuration that matches it: its
+                // own, a parent's, an aggregator listing it. Those writes carry the identifier of
+                // the same entity, so they are one document, and addDocuments() replaces the whole
+                // document - the attribute has to ride on each of them or the last write drops it.
+                // ??= keeps the first attribute asked for, so an unscoped configuration never
+                // clears one and a document no configuration scopes keeps null.
+                $batches[$indexName]['scopes'][spl_object_id($entity)] ??= $indexConfig['class_scoping_attribute'] ?? null;
+
+                // Two configurations can select one entity in the same shape - as itself, or
+                // through one aggregator - and that is one write, not two.
+                $documentKey = spl_object_id($entity)."\0".($objectToIndex === $entity ? '' : $configClass);
+
+                $batches[$indexName]['items'][$documentKey] ??= [
                     'object' => $objectToIndex,
                     'provider' => $provider,
                     'original_source' => $entity,
@@ -134,7 +146,7 @@ final class MeilisearchManager implements SearchManagerInterface
 
         $responses = [];
         foreach ($batches as $batch) {
-            $responses[] = $this->batchProcess($batch['config'], $batch['items']);
+            $responses[] = $this->batchProcess($batch['config'], $batch['items'], $batch['scopes']);
         }
 
         return array_merge(...$responses);
@@ -185,7 +197,15 @@ final class MeilisearchManager implements SearchManagerInterface
     {
         $this->assertIsSearchable($className);
 
-        return $this->engine->clear($this->searchableAs($className));
+        $filter = $this->classFilter($className);
+
+        // The configured class matches every document of its index, so emptying it is equivalent
+        // and cheaper - and unlike a filter it also reaches documents indexed before scoping.
+        if (null === $filter || $this->ownsItsIndex($className)) {
+            return $this->engine->clear($this->searchableAs($className));
+        }
+
+        return $this->engine->deleteDocumentsByFilter($this->searchableAs($className), $filter);
     }
 
     public function deleteByIndexName(string $indexName): Task
@@ -196,6 +216,12 @@ final class MeilisearchManager implements SearchManagerInterface
     public function delete(string $className): Task
     {
         $this->assertIsSearchable($className);
+
+        $index = $this->indexConfig($className);
+
+        if (null !== ($index['class_scoping_attribute'] ?? null) && !$this->ownsItsIndex($className)) {
+            throw new LogicException(\sprintf('Cannot delete the index of "%s": it is shared with the other subclasses of "%s". Use clear() to remove only its own documents, or deleteByIndexName() to drop the whole index.', $className, $index['class']));
+        }
 
         return $this->engine->delete($this->searchableAs($className));
     }
@@ -214,7 +240,7 @@ final class MeilisearchManager implements SearchManagerInterface
     ): SearchResults {
         $this->assertIsSearchable($className);
 
-        $response = $this->engine->search($query, $this->searchableAs($className), $searchParams + ['limit' => $this->configuration->get('nbResults')]);
+        $response = $this->engine->search($query, $this->searchableAs($className), $this->applyClassFilter($className, $searchParams) + ['limit' => $this->configuration->get('nbResults')]);
 
         /** @var SearchResults<T> */
         return $this->hydrate($className, $response);
@@ -238,7 +264,7 @@ final class MeilisearchManager implements SearchManagerInterface
             $this->assertIsSearchable($searchQuery->className);
 
             $payloads[] = ['indexUid' => $this->searchableAs($searchQuery->className), 'q' => $searchQuery->query]
-                + $searchQuery->searchParams
+                + $this->applyClassFilter($searchQuery->className, $searchQuery->searchParams)
                 + ['limit' => $this->configuration->get('nbResults')];
         }
 
@@ -305,11 +331,15 @@ final class MeilisearchManager implements SearchManagerInterface
 
             $object = $objectsById[$documentId];
 
-            // An index configured for a parent class holds every subclass that resolves to it,
-            // so the engine also matches the siblings of the class being searched. Dropping them
-            // keeps SearchResults<T> true to its type parameter. The counts the engine reports
-            // still describe the whole index; see #459.
-            if (!$object instanceof $className) {
+            // **SearchResults<T> STAYS TRUE TO ITS TYPE PARAMETER, SCOPED OR NOT.** An index
+            // configured for a parent class holds every subclass that resolves to it, so an
+            // unscoped engine also matches the siblings of the class being searched. A scoped
+            // engine does not - but a document can still be stale, written for one class while
+            // its identifier now loads another, and the filter cannot know that. Either way the
+            // object is not what the caller asked for, so it is dropped: a short page beats a
+            // result of the wrong type. The engine's count is unchanged, and on the one path
+            // where it would disagree it was already wrong.
+            if (!self::isInSearchedScope($object, $className, $index['class'])) {
                 continue;
             }
 
@@ -328,14 +358,14 @@ final class MeilisearchManager implements SearchManagerInterface
     ): array {
         $this->assertIsSearchable($className);
 
-        return $this->engine->search($query, $this->searchableAs($className), $searchParams);
+        return $this->engine->search($query, $this->searchableAs($className), $this->applyClassFilter($className, $searchParams));
     }
 
     public function count(string $className, string $query = '', array $searchParams = []): int
     {
         $this->assertIsSearchable($className);
 
-        return $this->engine->count($query, $this->searchableAs($className), $searchParams);
+        return $this->engine->count($query, $this->searchableAs($className), $this->applyClassFilter($className, $searchParams));
     }
 
     /**
@@ -354,6 +384,149 @@ final class MeilisearchManager implements SearchManagerInterface
         }
 
         return false;
+    }
+
+    /**
+     * Whether a hydrated object is one the caller asked for.
+     *
+     * **AN AGGREGATOR INDEX HYDRATES THE ENTITIES IT WRAPS**, so the searched class is the wrapper
+     * and never the object's own type; dropping on `instanceof` alone would discard every result
+     * such an index returns. The same seam makes its documents carry the entity's hierarchy
+     * rather than the aggregator's - see classFilter().
+     *
+     * @param class-string $className  the class the caller searched for
+     * @param class-string $configured the class this index was configured for
+     */
+    private static function isInSearchedScope(object $object, string $className, string $configured): bool
+    {
+        if ($object instanceof $className) {
+            return true;
+        }
+
+        if ($className !== $configured || !is_subclass_of($configured, Aggregator::class)) {
+            return false;
+        }
+
+        foreach ($configured::getEntities() as $entity) {
+            if ($object instanceof $entity) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The object a document is scoped by.
+     *
+     * An aggregator is an indexing detail, so a document is scoped by the entity inside it -
+     * which is what classFilter() asks for - whether the bundle wrapped that entity or the
+     * caller handed over the aggregator already built.
+     */
+    private static function scopedSource(object $source): object
+    {
+        return $source instanceof Aggregator ? $source->getEntity() : $source;
+    }
+
+    /**
+     * The names an indexed object answers to: its class, the classes it extends and the
+     * interfaces it implements. Filtering an index on any one of them matches the document, so
+     * searching a parent class - or an interface an index was configured for - still returns it.
+     *
+     * @return list<string>
+     */
+    private static function classHierarchy(object $object): array
+    {
+        $className = self::resolveClass($object);
+
+        return [
+            $className,
+            ...array_keys(class_parents($className) ?: []),
+            ...array_keys(class_implements($className) ?: []),
+        ];
+    }
+
+    /**
+     * Whether every document of the index belongs to $className's hierarchy: it is the class the
+     * index was configured for, and no other configuration declares the same index name.
+     */
+    private function ownsItsIndex(string $className): bool
+    {
+        $index = $this->indexConfig($className);
+
+        if ($className !== $index['class']) {
+            return false;
+        }
+
+        // An index name may be declared more than once, for unrelated classes. Those documents
+        // are not this class's to empty or drop, and the class hierarchy says nothing about them.
+        $sharing = (new Collection($this->getConfiguration()->get('indices')))
+            ->filter(static fn (array $other): bool => $other['name'] === $index['name'])
+            ->count();
+
+        return 1 === $sharing;
+    }
+
+    /**
+     * @return non-empty-string|null the filter matching only $className's documents, or null when
+     *                               its index is not class scoped
+     */
+    private function classFilter(string $className): ?string
+    {
+        $index = $this->indexConfig($className);
+        $attribute = $index['class_scoping_attribute'] ?? null;
+
+        if (null === $attribute) {
+            return null;
+        }
+
+        // PHP reads a name with or without its leading separator as the same class, so both reach
+        // here - but a stored hierarchy is built from ::class and class_parents(), which never
+        // carry one, and a filter value that does matches nothing.
+        $className = ltrim($className, '\\');
+
+        // An aggregator is an indexing detail: its documents carry the hierarchy of the entity
+        // they wrap, never the wrapper's, so filtering on the aggregator itself would match
+        // nothing. Ask for the entities it aggregates instead.
+        if ($className === $index['class'] && is_subclass_of($className, Aggregator::class)) {
+            $entities = $className::getEntities();
+
+            if ([] !== $entities) {
+                return $attribute.' IN ["'.implode('", "', array_map(
+                    static fn (string $entity): string => addcslashes($entity, '\\"'),
+                    $entities,
+                )).'"]';
+            }
+        }
+
+        return $attribute.' = "'.addcslashes($className, '\\"').'"';
+    }
+
+    /**
+     * @param array<mixed> $searchParams
+     *
+     * @return array<mixed>
+     */
+    private function applyClassFilter(string $className, array $searchParams): array
+    {
+        $filter = $this->classFilter($className);
+
+        if (null === $filter) {
+            return $searchParams;
+        }
+
+        $existing = $searchParams['filter'] ?? null;
+
+        if (\is_array($existing)) {
+            // Meilisearch reads the outer array as a conjunction, so appending narrows it.
+            $searchParams['filter'] = [] === $existing ? $filter : [...$existing, $filter];
+        } elseif (\is_string($existing) && '' !== $existing) {
+            $searchParams['filter'] = '('.$existing.') AND '.$filter;
+        } else {
+            $searchParams['filter'] = $filter;
+        }
+
+        return $searchParams;
     }
 
     /**
@@ -404,14 +577,16 @@ final class MeilisearchManager implements SearchManagerInterface
      *     enable_serializer_groups: bool,
      *     serializer_groups: array<string>,
      *     primary_key: string,
+     *     class_scoping_attribute?: non-empty-string|null,
      * } $indexConfig
      * @param array<array{
      *     object: object,
      *     provider: DataProviderInterface,
      *     original_source: object
      * }> $items
+     * @param array<int, non-empty-string|null> $scopes the attribute scoping each source object, by spl_object_id()
      */
-    private function batchProcess(array $indexConfig, array $items): array
+    private function batchProcess(array $indexConfig, array $items, array $scopes): array
     {
         $batch = [];
         $indexName = $indexConfig['name'];
@@ -429,6 +604,7 @@ final class MeilisearchManager implements SearchManagerInterface
                 $object = $item['object'];
                 $provider = $item['provider'];
                 $originalSource = $item['original_source'];
+                $classAttribute = $scopes[spl_object_id($originalSource)];
 
                 $searchableChunk[] = new SearchableObject(
                     $prefixedIndexName,
@@ -437,6 +613,8 @@ final class MeilisearchManager implements SearchManagerInterface
                     $provider->normalizeIdentifiers($provider->getIdentifierValues($originalSource)),
                     $this->normalizer,
                     $normalizationContext,
+                    $classAttribute,
+                    null !== $classAttribute ? self::classHierarchy(self::scopedSource($originalSource)) : [],
                 );
             }
 

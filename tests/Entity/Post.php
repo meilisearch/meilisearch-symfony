@@ -12,7 +12,7 @@ use Symfony\Component\Serializer\Attribute\Groups;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'posts')]
-class Post
+class Post implements Publishable
 {
     #[ORM\Id]
     #[ORM\GeneratedValue]
