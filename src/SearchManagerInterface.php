@@ -34,6 +34,11 @@ interface SearchManagerInterface
     public function getConfiguration(): Collection;
 
     /**
+     * A second, positional `bool $removeUnindexable` argument is read by the implementation:
+     * it removes an entity that no longer satisfies its index's `index_if` from that index
+     * instead of skipping it. It is commented out of the signature so that implementations of
+     * this interface keep working, and becomes a real parameter in the next major version.
+     *
      * @param object|array<object> $searchable
      *
      * @return list<array<non-empty-string, Task>>
@@ -41,7 +46,7 @@ interface SearchManagerInterface
      * @throws NotSearchableException
      * @throws ExceptionInterface
      */
-    public function index(object|array $searchable): array;
+    public function index(object|array $searchable/* , bool $removeUnindexable = false */): array;
 
     /**
      * @param object|array<object> $searchable

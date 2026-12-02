@@ -215,6 +215,48 @@ final class AsyncDoctrineEventSubscriberTest extends TestCase
         $subscriber->postFlush(new ManagerEventArgs($this->objectManager));
     }
 
+    /**
+     * A persist and an update of the same flush cannot share a message: only the update may
+     * take an entity that stopped qualifying for its index out of it, and the message says
+     * which of the two it carries.
+     */
+    public function testUpdatesAreDispatchedApartFromPersistsAndAskForRemoval(): void
+    {
+        $dispatched = [];
+
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$dispatched): Envelope {
+            $dispatched[] = $message;
+
+            return new Envelope($message);
+        });
+
+        $subscriber = $this->createSubscriber($bus);
+        $subscriber->postPersist($this->createEventArgs(new Post('Indexed post')));
+        $subscriber->postUpdate($this->createEventArgs(new Post('Updated post')));
+        $subscriber->postFlush(new ManagerEventArgs($this->objectManager));
+
+        $this->assertEquals([
+            new IndexSearchablesMessage(['aggregated' => [Post::class => [12]]]),
+            new IndexSearchablesMessage(['aggregated' => [Post::class => [12]]], true),
+        ], $dispatched);
+    }
+
+    /**
+     * A pending update is dropped by a clear exactly like a pending persist: the entity of a
+     * cleared class will never be flushed, so nothing about it may reach the bus.
+     */
+    public function testClearingDropsPendingUpdates(): void
+    {
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects($this->never())->method('dispatch');
+
+        $subscriber = $this->createSubscriber($bus);
+        $subscriber->postUpdate($this->createEventArgs(new Post('Updated post')));
+        $subscriber->onClear($this->createPartialClearEventArgs(Post::class));
+        $subscriber->postFlush(new ManagerEventArgs($this->objectManager));
+    }
+
     public function testEntityWithoutIndexIsIgnored(): void
     {
         $bus = $this->createMock(MessageBusInterface::class);
