@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\DependencyInjection;
 
-use Meilisearch\Bundle\DataCollector\MeilisearchDataCollector;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
-use Meilisearch\Bundle\Debug\TraceableMeilisearchService;
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\MeilisearchBundle;
 use Meilisearch\Bundle\Model\Aggregator;
-use Meilisearch\Bundle\SearchService;
 use Meilisearch\Bundle\Services\UnixTimestampNormalizer;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -140,20 +137,6 @@ final class MeilisearchExtension extends Extension
                 $handler->clearTag('messenger.message_handler');
                 $handler->addTag('messenger.message_handler', $attributes + ['bus' => $bus]);
             }
-        }
-
-        if ($container->getParameter('kernel.debug')) {
-            $container->register('debug.meilisearch.service', TraceableMeilisearchService::class)
-                ->setDecoratedService(SearchService::class)
-                ->addArgument(new Reference('debug.meilisearch.service.inner'))
-                ->addArgument(new Reference('debug.stopwatch'))
-            ;
-            $container->register('data_collector.meilisearch', MeilisearchDataCollector::class)
-                ->addArgument(new Reference('debug.meilisearch.service'))
-                ->addTag('data_collector', [
-                    'id' => 'meilisearch',
-                    'template' => '@Meilisearch/DataCollector/meilisearch.html.twig',
-                ]);
         }
     }
 
