@@ -40,10 +40,11 @@ jobs:
           MEILI_EXPERIMENTAL_ALLOWED_IP_NETWORKS: any
     strategy:
       matrix:
-        php-version: [ '8.1', '8.2', '8.3', '8.4' ]
-        sf-version: [ '6.4', '7.0', '7.1', '7.2', '7.3', '7.4', '8.0' ]
+        php-version: [ '8.1', '8.2', '8.3', '8.4', '8.5', '8.6' ]
+        sf-version: [ '6.4', '7.0', '7.1', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2' ]
         dependencies: [ 'default' ]
         exclude:
+          # Symfony 7.x requires PHP >= 8.2, and Symfony 8.x requires PHP >= 8.4.
           - php-version: '8.1'
             sf-version: '7.0'
           - php-version: '8.1'
@@ -56,27 +57,39 @@ jobs:
             sf-version: '7.4'
           - php-version: '8.1'
             sf-version: '8.0'
+          - php-version: '8.1'
+            sf-version: '8.1'
+          - php-version: '8.1'
+            sf-version: '8.2'
           - php-version: '8.2'
             sf-version: '8.0'
+          - php-version: '8.2'
+            sf-version: '8.1'
+          - php-version: '8.2'
+            sf-version: '8.2'
           - php-version: '8.3'
             sf-version: '8.0'
+          - php-version: '8.3'
+            sf-version: '8.1'
+          - php-version: '8.3'
+            sf-version: '8.2'
         include:
-          - php-version: '8.4'
+          - php-version: '8.6'
             sf-version: '6.4'
             dependencies: 'lowest'
-          - php-version: '8.4'
+          - php-version: '8.6'
             sf-version: '6.4'
             dependencies: 'highest'
-          - php-version: '8.4'
+          - php-version: '8.6'
             sf-version: '7.4'
             dependencies: 'lowest'
-          - php-version: '8.4'
+          - php-version: '8.6'
             sf-version: '7.4'
             dependencies: 'highest'
-          - php-version: '8.4'
+          - php-version: '8.6'
             sf-version: '8.0'
             dependencies: 'lowest'
-          - php-version: '8.4'
+          - php-version: '8.6'
             sf-version: '8.0'
             dependencies: 'highest'
 
