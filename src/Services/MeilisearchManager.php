@@ -17,8 +17,10 @@ use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchableObject;
 use Meilisearch\Bundle\SearchManagerInterface;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Exceptions\ExceptionInterface;
+use Meilisearch\Search\FacetSearchResult;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -329,6 +331,13 @@ final class MeilisearchManager implements SearchManagerInterface
         $this->assertIsSearchable($className);
 
         return $this->engine->search($query, $this->searchableAs($className), $searchParams);
+    }
+
+    public function facetSearch(string $className, FacetSearchQuery $query): FacetSearchResult
+    {
+        $this->assertIsSearchable($className);
+
+        return $this->engine->facetSearch($this->searchableAs($className), $query);
     }
 
     public function count(string $className, string $query = '', array $searchParams = []): int

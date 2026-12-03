@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Meilisearch\Bundle;
 
 use Meilisearch\Client;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Http;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Endpoints\Index;
 use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Exceptions\TimeOutException;
+use Meilisearch\Search\FacetSearchResult;
 
 use function Meilisearch\partial;
 
@@ -202,6 +204,16 @@ final class Engine
             static fn (array $query): VerbatimMultiSearchQuery => new VerbatimMultiSearchQuery($query),
             $queries,
         ));
+    }
+
+    /**
+     * Search the values of one facet of an index.
+     *
+     * @throws ApiException
+     */
+    public function facetSearch(string $indexUid, FacetSearchQuery $query): FacetSearchResult
+    {
+        return $this->client->index($indexUid)->facetSearch($query);
     }
 
     /**
