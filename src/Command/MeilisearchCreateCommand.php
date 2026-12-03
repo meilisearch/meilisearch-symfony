@@ -75,7 +75,7 @@ final class MeilisearchCreateCommand extends IndexCommand
 
             $output->writeln('<info>Creating index '.$indexName.' for '.$entityClassName.'</info>');
 
-            $task = $this->searchClient->createIndex($indexName);
+            $task = $this->searchClient->createIndex($indexName, ['primaryKey' => $index['primary_key']]);
             if (\is_array($task)) {
                 $http = (new \ReflectionObject($this->searchClient))->getProperty('http')->getValue($this->searchClient);
                 $task = Task::fromArray($task, partial(Engine::waitTask(...), $http));
@@ -106,7 +106,9 @@ final class MeilisearchCreateCommand extends IndexCommand
             $indexes = new Collection(array_merge(
                 $indexes->all(),
                 array_map(
-                    static fn ($entity) => ['name' => $index['name'], 'prefixed_name' => $index['prefixed_name'], 'class' => $entity],
+                    // The configured primary key belongs to the index, so it is carried onto every
+                    // entry the aggregated classes are rebuilt into.
+                    static fn ($entity) => ['name' => $index['name'], 'prefixed_name' => $index['prefixed_name'], 'class' => $entity, 'primary_key' => $index['primary_key']],
                     $entityClassName::getEntities()
                 )
             ));
