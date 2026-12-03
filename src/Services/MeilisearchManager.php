@@ -89,10 +89,15 @@ final class MeilisearchManager implements SearchManagerInterface
         return $this->configuration;
     }
 
-    public function index(object|array $searchable): array
+    public function index(object|array $searchable/* , bool $removeUnindexable = false */): array
     {
+        // Read positionally so that the parameter can be declared for real in the next major
+        // without breaking every implementation of SearchManagerInterface today.
+        $removeUnindexable = 2 <= \func_num_args() && (bool) func_get_arg(1);
+
         $searchable = \is_array($searchable) ? $searchable : [$searchable];
         $batches = [];
+        $unindexable = [];
 
         foreach ($searchable as $entity) {
             $matchingIndices = $this->getIndicesForEntity($entity);
@@ -114,6 +119,15 @@ final class MeilisearchManager implements SearchManagerInterface
                 }
 
                 if (!$this->shouldBeIndexed($objectToIndex, $indexConfig)) {
+                    // An entity that no longer qualifies has to LEAVE the index that rejected it,
+                    // which only the caller can know: on an update it must go, on a first persist
+                    // there is nothing to remove and asking would be a wasted request (#379, #410).
+                    // Every index carries its own index_if, so the removal is recorded against the
+                    // one that rejected the entity: the others may still hold it legitimately.
+                    if ($removeUnindexable) {
+                        $unindexable[$indexName][] = $this->searchableObjectForRemoval($entity, $indexConfig, $provider);
+                    }
+
                     continue;
                 }
 
@@ -137,7 +151,21 @@ final class MeilisearchManager implements SearchManagerInterface
             $responses[] = $this->batchProcess($batch['config'], $batch['items']);
         }
 
-        return array_merge(...$responses);
+        if ([] !== $unindexable) {
+            // A removal is reported by index uid, holding every task for that index, where this
+            // method answers with a list of single-index maps. Each task becomes its own entry.
+            $removals = [];
+
+            foreach ($this->removeBatches($unindexable) as $indexUid => $tasks) {
+                foreach ($tasks as $task) {
+                    $removals[] = [$indexUid => $task];
+                }
+            }
+
+            $responses[] = $removals;
+        }
+
+        return [] === $responses ? [] : array_merge(...$responses);
     }
 
     public function remove(object|array $searchable): array
@@ -150,35 +178,14 @@ final class MeilisearchManager implements SearchManagerInterface
 
             foreach ($matchingIndices as $indexConfig) {
                 $indexName = $indexConfig['name'];
-                $prefixedIndexName = $this->configuration->get('prefix').$indexName;
                 $baseClass = $this->getBaseClassName($entity);
                 $provider = $this->dataProviderRegistry->getDataProvider($indexName, $baseClass);
 
-                $batches[$indexName][] = new SearchableObject(
-                    $prefixedIndexName,
-                    $indexConfig['primary_key'],
-                    $entity,
-                    $provider->normalizeIdentifiers($provider->getIdentifierValues($entity)),
-                    $this->normalizer,
-                    ['groups' => []]
-                );
+                $batches[$indexName][] = $this->searchableObjectForRemoval($entity, $indexConfig, $provider);
             }
         }
 
-        $responses = [];
-        foreach ($batches as $objects) {
-            foreach (array_chunk($objects, $this->configuration->get('batchSize')) as $chunk) {
-                foreach ($this->engine->remove($chunk) as $indexUid => $tasks) {
-                    $responses[$indexUid] ??= [];
-
-                    foreach ($tasks as $task) {
-                        $responses[$indexUid][] = $task;
-                    }
-                }
-            }
-        }
-
-        return $responses;
+        return $this->removeBatches($batches);
     }
 
     public function clear(string $className): Task
@@ -448,6 +455,47 @@ final class MeilisearchManager implements SearchManagerInterface
         }
 
         return $batch;
+    }
+
+    /**
+     * The document an entity has in one index, carrying only what a deletion needs.
+     *
+     * @param array{name: non-empty-string, primary_key: string} $indexConfig
+     */
+    private function searchableObjectForRemoval(object $entity, array $indexConfig, DataProviderInterface $provider): SearchableObject
+    {
+        return new SearchableObject(
+            $this->configuration->get('prefix').$indexConfig['name'],
+            $indexConfig['primary_key'],
+            $entity,
+            $provider->normalizeIdentifiers($provider->getIdentifierValues($entity)),
+            $this->normalizer,
+            ['groups' => []]
+        );
+    }
+
+    /**
+     * @param array<non-empty-string, list<SearchableObject>> $batches
+     *
+     * @return array<non-empty-string, list<Task>>
+     */
+    private function removeBatches(array $batches): array
+    {
+        $responses = [];
+
+        foreach ($batches as $objects) {
+            foreach (array_chunk($objects, $this->configuration->get('batchSize')) as $chunk) {
+                foreach ($this->engine->remove($chunk) as $indexUid => $tasks) {
+                    $responses[$indexUid] ??= [];
+
+                    foreach ($tasks as $task) {
+                        $responses[$indexUid][] = $task;
+                    }
+                }
+            }
+        }
+
+        return $responses;
     }
 
     /**
