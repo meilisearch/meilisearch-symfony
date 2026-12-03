@@ -40,6 +40,22 @@ final class ClassScopingFilterabilityTest extends TestCase
         self::assertNull($alone['class_scoping_attribute']);
     }
 
+    public function testAServiceProvidedListIsLeftAloneForTheSettingsUpdateToMerge(): void
+    {
+        [$scoped] = $this->indices([
+            [
+                'name' => 'dynamic',
+                'class' => Article::class,
+                'settings' => ['filterableAttributes' => ['_service' => '@App\\Search\\FilterableAttributes']],
+            ],
+        ]);
+
+        // Only a Reference exists at this point, so an attribute appended beside it would be
+        // thrown away the moment SettingsUpdater resolves the service and takes its return.
+        self::assertSame(['_service'], array_keys($scoped['settings']['filterableAttributes']));
+        self::assertSame('_meilisearch_class', $scoped['class_scoping_attribute']);
+    }
+
     /**
      * @param list<array<string, mixed>> $indices
      *

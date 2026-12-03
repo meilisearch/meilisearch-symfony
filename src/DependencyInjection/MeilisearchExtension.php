@@ -186,6 +186,13 @@ final class MeilisearchExtension extends Extension
             foreach ($scoped[$indice['prefixed_name']] ?? [] as $attribute) {
                 $filterable = $config['indices'][$index]['settings']['filterableAttributes'] ?? [];
 
+                // A list a service provides is a Reference until the container is built, so the
+                // attribute cannot join it here: appending beside the reference would be thrown
+                // away with the rest of it. SettingsUpdater merges it once the service answers.
+                if (isset($filterable['_service'])) {
+                    continue;
+                }
+
                 if (!\in_array($attribute, $filterable, true)) {
                     $filterable[] = $attribute;
                 }
