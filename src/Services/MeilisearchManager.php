@@ -205,7 +205,7 @@ final class MeilisearchManager implements SearchManagerInterface
      *
      * @param class-string<T> $className
      *
-     * @return SearchResults<T>
+     * @return ($className is class-string<Aggregator> ? SearchResults<object> : SearchResults<T>)
      */
     public function search(
         string $className,
@@ -285,13 +285,24 @@ final class MeilisearchManager implements SearchManagerInterface
 
         $identifiers = array_column($hits, $primaryKey);
 
-        $dataProvider = $this->dataProviderRegistry->getDataProvider($index['name'], $baseClassName);
-        $loadedObjects = $dataProvider->loadByIdentifiers($identifiers);
+        // An aggregator index is given one data provider per aggregated class and none for the
+        // wrapper, so a hit is loaded through the provider of the entity it stands for; see #465.
+        // A custom data provider is registered for the wrapper instead, and keeps that lookup.
+        $isAggregator = null === ($index['data_provider'] ?? null) && \in_array($index['class'], $this->aggregators, true);
+        $sourceClasses = $isAggregator ? $index['class']::getEntities() : [$baseClassName];
 
         $objectsById = [];
-        foreach ($loadedObjects as $object) {
-            $key = (string) $dataProvider->normalizeIdentifiers($dataProvider->getIdentifierValues($object));
-            $objectsById[$key] = $object;
+
+        foreach ($sourceClasses as $sourceClass) {
+            $dataProvider = $this->dataProviderRegistry->getDataProvider($index['name'], $sourceClass);
+
+            foreach ($dataProvider->loadByIdentifiers($identifiers) as $object) {
+                $key = (string) $dataProvider->normalizeIdentifiers($dataProvider->getIdentifierValues($object));
+
+                // An aggregator writes the bare entity identifier as the document id, so two of
+                // the classes it wraps can claim one hit. getEntities() order settles it.
+                $objectsById[$key] ??= $object;
+            }
         }
 
         $results = [];
@@ -309,7 +320,9 @@ final class MeilisearchManager implements SearchManagerInterface
             // so the engine also matches the siblings of the class being searched. Dropping them
             // keeps SearchResults<T> true to its type parameter. The counts the engine reports
             // still describe the whole index; see #459.
-            if (!$object instanceof $className) {
+            // An aggregator's hits are the entities it wraps and never the wrapper itself, so
+            // having loaded them through those classes' providers is what keeps them in scope.
+            if (!$isAggregator && !$object instanceof $className) {
                 continue;
             }
 
