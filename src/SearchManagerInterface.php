@@ -7,8 +7,10 @@ namespace Meilisearch\Bundle;
 use Meilisearch\Bundle\Contracts\SearchQuery;
 use Meilisearch\Bundle\Exception\NotSearchableException;
 use Meilisearch\Bundle\Model\SearchResults;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Exceptions\ExceptionInterface;
+use Meilisearch\Search\FacetSearchResult;
 
 /**
  * @phpstan-import-type SearchResponse from Engine
@@ -111,6 +113,19 @@ interface SearchManagerInterface
      * @throws ExceptionInterface
      */
     public function rawSearch(string $className, string $query = '', array $searchParams = []): array;
+
+    /**
+     * Search the values of one facet of the index this class is searchable in.
+     *
+     * Facet hits are values and their counts, so there is nothing to map back to entities:
+     * the client's own result is returned as it is.
+     *
+     * @param class-string $className
+     *
+     * @throws NotSearchableException
+     * @throws ExceptionInterface
+     */
+    public function facetSearch(string $className, FacetSearchQuery $query): FacetSearchResult;
 
     /**
      * @param class-string $className
