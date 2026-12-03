@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\Tests\Integration\Command;
 
+use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\Tests\BaseKernelTestCase;
+use Meilisearch\Bundle\Tests\Entity\ContentAggregator;
 use Meilisearch\Bundle\Tests\Entity\DynamicSettings;
+use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Contracts\TaskType;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -154,6 +157,26 @@ EOD, $importOutput);
         self::assertSame(['title'], $getSetting($settings['searchableAttributes']));
         self::assertSame(['a', 'n', 'the'], $getSetting($settings['stopWords']));
         self::assertSame(['fantastic' => ['great'], 'great' => ['fantastic']], $getSetting($settings['synonyms']));
+    }
+
+    /**
+     * The primary key is otherwise set by the first batch of documents, so an index that has been
+     * created and not yet imported into is the only place this shows. `aggregated` is covered
+     * because its entries are rebuilt per aggregated class before the index is created.
+     */
+    #[TestWith(['posts', Post::class])]
+    #[TestWith(['aggregated', ContentAggregator::class])]
+    public function testACreatedIndexCarriesItsConfiguredPrimaryKeyWhileStillEmpty(string $name, string $className): void
+    {
+        $createCommand = $this->application->find('meilisearch:create');
+        (new CommandTester($createCommand))->execute(['--indices' => $name]);
+
+        self::assertSame(0, $this->searchManager->count($className), 'nothing has been imported, so the key below was set when the index was created');
+
+        $configured = (new Collection($this->searchManager->getConfiguration()->get('indices')))
+            ->firstWhere('name', $name)['primary_key'];
+
+        self::assertSame($configured, $this->client->getRawIndex($this->getPrefix().$name)['primaryKey']);
     }
 
     public function testAlias(): void
