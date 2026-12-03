@@ -21,9 +21,11 @@ final class SearchableObject
     private array $normalizationContext;
 
     /**
-     * @param non-empty-string $indexUid
-     * @param non-empty-string $primaryKey
-     * @param array<mixed>     $normalizationContext
+     * @param non-empty-string      $indexUid
+     * @param non-empty-string      $primaryKey
+     * @param array<mixed>          $normalizationContext
+     * @param non-empty-string|null $classAttribute       attribute holding $classNames, or null when the index is not class scoped
+     * @param list<string>          $classNames           the indexed object's class hierarchy, nearest first
      */
     public function __construct(
         private readonly string $indexUid,
@@ -32,6 +34,8 @@ final class SearchableObject
         private readonly \Stringable|string|int $identifier,
         private readonly NormalizerInterface $normalizer,
         array $normalizationContext = [],
+        private readonly ?string $classAttribute = null,
+        private readonly array $classNames = [],
     ) {
         $this->normalizationContext = array_merge($normalizationContext, ['meilisearch' => true]);
     }
@@ -72,9 +76,17 @@ final class SearchableObject
         }
 
         if ($this->object instanceof NormalizableInterface) {
-            return $this->object->normalize($this->normalizer, self::NORMALIZATION_FORMAT, $context);
+            $normalized = $this->object->normalize($this->normalizer, self::NORMALIZATION_FORMAT, $context);
+        } else {
+            /** @var array<string, mixed> $normalized */
+            $normalized = $this->normalizer->normalize($this->object, self::NORMALIZATION_FORMAT, $context);
         }
 
-        return $this->normalizer->normalize($this->object, self::NORMALIZATION_FORMAT, $context);
+        // An empty array means "do not index this object", so it must stay empty.
+        if (null !== $this->classAttribute && [] !== $normalized) {
+            $normalized[$this->classAttribute] = $this->classNames;
+        }
+
+        return $normalized;
     }
 }
