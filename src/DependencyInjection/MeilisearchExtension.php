@@ -43,7 +43,7 @@ final class MeilisearchExtension extends Extension
 
         foreach ($config['indices'] as $index => $indice) {
             $config['indices'][$index]['prefixed_name'] = $config['prefix'].$indice['name'];
-            $config['indices'][$index]['settings'] = $this->findReferences($config['indices'][$index]['settings']);
+            $config['indices'][$index]['settings'] = $this->findReferences($indice['settings'] ?? []);
             $config['indices'][$index]['class_scoping_attribute'] = $this->resolveClassScoping($config, $index);
         }
 
