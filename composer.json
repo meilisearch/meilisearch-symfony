@@ -49,11 +49,14 @@
     "symfony/framework-bundle": "^6.4 || ^7.0 || ^8.0",
     "symfony/http-client": "^6.4.15 || ^7.1.8 || ^8.0",
     "symfony/messenger": "^6.4 || ^7.0 || ^8.0",
+    "symfony/var-dumper": "^6.4 || ^7.0 || ^8.0",
     "symfony/var-exporter": "^6.4 || ^7.0 || ^8.0",
     "symfony/yaml": "^6.4 || ^7.0 || ^8.0"
   },
   "suggest": {
-    "symfony/messenger": "To index and remove documents asynchronously via the optional `messenger` integration."
+    "symfony/messenger": "To index and remove documents asynchronously via the optional `messenger` integration.",
+    "symfony/var-dumper": "To display the search parameters on the web profiler panel.",
+    "symfony/web-profiler-bundle": "To see every Meilisearch operation of a request on the web debug toolbar."
   },
   "conflict": {
     "symfony/doctrine-bridge": ">=6.4.42 <6.4.44 || >=7.4.14 <7.4.16 || >=8.0.14 <8.1.3"
