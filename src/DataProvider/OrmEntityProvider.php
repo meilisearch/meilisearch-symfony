@@ -49,8 +49,9 @@ final class OrmEntityProvider implements DataProviderInterface, ResetInterface
         // and spares the database the scan a growing OFFSET costs. It needs the caller to be
         // walking the rows in order, which is what importing does.
         if (null !== $seekableIdentifier && $offset === $this->nextOffset) {
+            // Ascending, the default: Doctrine ORM 3.7 deprecates passing the direction as a string.
             $queryBuilder = $repository->createQueryBuilder('e')
-                ->orderBy('e.'.$seekableIdentifier, 'ASC')
+                ->orderBy('e.'.$seekableIdentifier)
                 ->setMaxResults($limit);
 
             if (null !== $this->lastIdentifier) {

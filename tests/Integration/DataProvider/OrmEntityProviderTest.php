@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\Tests\Integration\DataProvider;
 
+use Doctrine\Deprecations\PHPUnit\VerifyDeprecations;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
@@ -15,6 +16,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class OrmEntityProviderTest extends KernelTestCase
 {
+    use VerifyDeprecations;
+
     private EntityManagerInterface $entityManager;
 
     protected function setUp(): void
@@ -57,6 +60,20 @@ final class OrmEntityProviderTest extends KernelTestCase
         self::assertSame([3, 4], $this->identifiersOf($provider->provide(2, 2)));
         self::assertSame([5], $this->identifiersOf($provider->provide(2, 4)));
         self::assertSame([], $this->identifiersOf($provider->provide(2, 5)));
+    }
+
+    /**
+     * Doctrine ORM 3.7 deprecates passing sort directions as strings to its query builder.
+     */
+    public function testWalkingTheRowsTriggersNoSortDirectionDeprecation(): void
+    {
+        $this->persistMovies(4);
+        $provider = $this->createProvider(Movie::class);
+
+        $this->expectNoDeprecationWithIdentifier('https://github.com/doctrine/orm/issues/11313');
+
+        self::assertSame([1, 2], $this->identifiersOf($provider->provide(2, 0)));
+        self::assertSame([3, 4], $this->identifiersOf($provider->provide(2, 2)));
     }
 
     public function testAnOffsetThatDoesNotContinueTheWalkIsHonouredAndThenContinued(): void
