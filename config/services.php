@@ -21,6 +21,7 @@ use Meilisearch\Bundle\Services\MeilisearchService;
 use Meilisearch\Bundle\Services\SettingsUpdater;
 use Meilisearch\Bundle\Services\UnixTimestampNormalizer;
 use Meilisearch\Client;
+use Symfony\Component\EventDispatcher\ScopedEventDispatcher;
 
 return static function (ContainerConfigurator $container) {
     $services = $container->services();
@@ -78,11 +79,20 @@ return static function (ContainerConfigurator $container) {
         ]);
     $services->alias(SearchManagerInterface::class, 'meilisearch.manager');
 
+    // The commands add a subscriber to their dispatcher to report the settings they update,
+    // which Symfony 8.2 deprecates on the application's dispatcher
+    if (class_exists(ScopedEventDispatcher::class)) {
+        $services->set('meilisearch.event_dispatcher', ScopedEventDispatcher::class)
+            ->args([service('event_dispatcher')]);
+    } else {
+        $services->alias('meilisearch.event_dispatcher', 'event_dispatcher');
+    }
+
     $services->set('meilisearch.settings_updater', SettingsUpdater::class)
         ->args([
             service('meilisearch.manager'),
             service('meilisearch.client'),
-            service('event_dispatcher'),
+            service('meilisearch.event_dispatcher'),
         ]);
 
     $services->alias(SettingsUpdater::class, 'meilisearch.settings_updater');
@@ -103,7 +113,7 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.manager'),
             service('meilisearch.client'),
             service('meilisearch.settings_updater'),
-            service('event_dispatcher'),
+            service('meilisearch.event_dispatcher'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:create|meili:create', 'description' => 'Create indexes']);
 
@@ -116,7 +126,7 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.manager'),
             service('meilisearch.client'),
             service('meilisearch.settings_updater'),
-            service('event_dispatcher'),
+            service('meilisearch.event_dispatcher'),
             service('meilisearch.data_provider.registry'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:import|meili:import', 'description' => 'Import given entity into search engine']);
@@ -132,7 +142,7 @@ return static function (ContainerConfigurator $container) {
         ->args([
             service('meilisearch.manager'),
             service('meilisearch.settings_updater'),
-            service('event_dispatcher'),
+            service('meilisearch.event_dispatcher'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:update-settings', 'description' => 'Push settings to meilisearch']);
 
