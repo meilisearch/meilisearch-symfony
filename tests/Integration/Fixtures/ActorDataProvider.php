@@ -51,10 +51,14 @@ final class ActorDataProvider implements DataProviderInterface
 
     public function loadByIdentifiers(array $identifiers): array
     {
+        // A flat list of the values normalizeIdentifiers() produced, read off the documents
+        // Meilisearch returned - not the ['field' => value] map the other methods take.
+        $wanted = array_map(static fn (int|string $identifier): string => (string) $identifier, $identifiers);
+
         $actors = [];
 
         foreach ($this->provide(PHP_INT_MAX, 0) as $actor) {
-            if ($actor->id === $identifiers['id']) {
+            if (\in_array((string) $actor->id, $wanted, true)) {
                 $actors[] = $actor;
             }
         }
