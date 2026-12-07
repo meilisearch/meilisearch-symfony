@@ -8,6 +8,7 @@ use Meilisearch\Bundle\Tests\BaseKernelTestCase;
 use Meilisearch\Bundle\Tests\Entity\ObjectId\DummyObjectId;
 use Meilisearch\Bundle\Tests\Entity\Page;
 use Meilisearch\Bundle\Tests\Entity\Post;
+use Meilisearch\Bundle\Tests\Entity\Tag;
 
 final class DoctrineEventSubscriberTest extends BaseKernelTestCase
 {
@@ -39,6 +40,28 @@ final class DoctrineEventSubscriberTest extends BaseKernelTestCase
 
         $this->assertCount(1, $result);
         $this->assertEquals(new DummyObjectId(1), $result[0]->getId());
+    }
+
+    /**
+     * An entity that was indexed and is then updated so that `index_if` no longer holds must leave
+     * the index. Skipping the write keeps the stale document searchable until a full reimport.
+     */
+    public function testPostUpdateRemovesAnEntityThatNoLongerPassesIndexIf(): void
+    {
+        $tag = new Tag(1);
+
+        $this->entityManager->persist($tag);
+        $this->entityManager->flush();
+        $this->waitForAllTasks();
+
+        self::assertCount(1, $this->searchManager->search(Tag::class, 'correct'), 'the tag must be indexed before the update, or this test proves nothing');
+
+        $tag->setPublic(false);
+
+        $this->entityManager->flush();
+        $this->waitForAllTasks();
+
+        self::assertCount(0, $this->searchManager->search(Tag::class, 'correct'));
     }
 
     public function testPostUpdate(): void

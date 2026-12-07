@@ -41,13 +41,17 @@ use Symfony\Contracts\Service\ResetInterface;
 final class AsyncDoctrineEventSubscriber implements ResetInterface
 {
     /**
-     * Pending changes per object manager: searchable entity ids to (re)index,
-     * deduplicated per index name and class, and document ids to delete,
-     * deduplicated per class and index name. Both are kept per class, so a partial
+     * Pending changes per object manager: searchable entity ids to index and to
+     * reindex, deduplicated per index name and class, and document ids to delete,
+     * deduplicated per class and index name. All are kept per class, so a partial
      * clear of the object manager only drops the changes of the cleared classes.
+     *
+     * Persists and updates are buffered apart because only an update can take an
+     * entity that stopped qualifying for its index out of it.
      *
      * @var \WeakMap<ObjectManager, array{
      *     index: array<non-empty-string, array<class-string, array<array-key, int|string>>>,
+     *     reindex: array<non-empty-string, array<class-string, array<array-key, int|string>>>,
      *     remove: array<class-string, array<non-empty-string, array<array-key, int|string>>>,
      * }>
      */
@@ -76,12 +80,14 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
 
     public function postPersist(LifecycleEventArgs $args): void
     {
-        $this->scheduleIndex($args);
+        $this->scheduleIndex($args, 'index');
     }
 
     public function postUpdate(LifecycleEventArgs $args): void
     {
-        $this->scheduleIndex($args);
+        // Buffered apart from persists: an update must take a no-longer-indexable entity OUT of
+        // the index, and a persist has nothing to take out, so the two cannot share a message.
+        $this->scheduleIndex($args, 'reindex');
     }
 
     public function preRemove(LifecycleEventArgs $args): void
@@ -115,7 +121,7 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
         unset($this->removing[$entity]);
 
         $manager = $args->getObjectManager();
-        $pending = $this->pending[$manager] ?? ['index' => [], 'remove' => []];
+        $pending = $this->pending[$manager] ?? ['index' => [], 'reindex' => [], 'remove' => []];
 
         foreach ($documentIds as $indexName => $documentId) {
             $pending['remove'][$class][$indexName][(string) $documentId] = $documentId;
@@ -145,15 +151,17 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
 
         $pending = $this->pending[$manager];
 
-        foreach ($pending['index'] as $indexName => $identifiersByClass) {
-            foreach (array_keys($identifiersByClass) as $class) {
-                if (is_a($class, $clearedClass, true)) {
-                    unset($pending['index'][$indexName][$class]);
+        foreach (['index', 'reindex'] as $bucket) {
+            foreach ($pending[$bucket] as $indexName => $identifiersByClass) {
+                foreach (array_keys($identifiersByClass) as $class) {
+                    if (is_a($class, $clearedClass, true)) {
+                        unset($pending[$bucket][$indexName][$class]);
+                    }
                 }
-            }
 
-            if ([] === $pending['index'][$indexName]) {
-                unset($pending['index'][$indexName]);
+                if ([] === $pending[$bucket][$indexName]) {
+                    unset($pending[$bucket][$indexName]);
+                }
             }
         }
 
@@ -186,6 +194,7 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
         }
 
         $entitiesToIndex = $pending['index'];
+        $entitiesToReindex = $pending['reindex'];
         $documentsToRemove = [];
 
         foreach ($pending['remove'] as $documentIdsByIndex) {
@@ -196,6 +205,10 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
 
         if ([] !== $entitiesToIndex) {
             $this->dispatch(new IndexSearchablesMessage(array_map($this->toLists(...), $entitiesToIndex)));
+        }
+
+        if ([] !== $entitiesToReindex) {
+            $this->dispatch(new IndexSearchablesMessage(array_map($this->toLists(...), $entitiesToReindex), true));
         }
 
         if ([] !== $documentsToRemove) {
@@ -220,7 +233,10 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
         }
     }
 
-    private function scheduleIndex(LifecycleEventArgs $args): void
+    /**
+     * @param 'index'|'reindex' $bucket
+     */
+    private function scheduleIndex(LifecycleEventArgs $args, string $bucket): void
     {
         $documentIds = $this->resolveDocumentIds($args);
 
@@ -238,8 +254,8 @@ final class AsyncDoctrineEventSubscriber implements ResetInterface
         $documentId = $documentIds[$indexName];
 
         $manager = $args->getObjectManager();
-        $pending = $this->pending[$manager] ?? ['index' => [], 'remove' => []];
-        $pending['index'][$indexName][$class][(string) $documentId] = $documentId;
+        $pending = $this->pending[$manager] ?? ['index' => [], 'reindex' => [], 'remove' => []];
+        $pending[$bucket][$indexName][$class][(string) $documentId] = $documentId;
         $this->pending[$manager] = $pending;
     }
 

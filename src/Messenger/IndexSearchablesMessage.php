@@ -18,11 +18,34 @@ namespace Meilisearch\Bundle\Messenger;
 final class IndexSearchablesMessage
 {
     /**
+     * Declared with a default instead of promoted readonly: a message serialized before this
+     * property existed carries no value for it, and unserializing applies the default, where a
+     * readonly property would stay uninitialized and throw when the handler reads it.
+     */
+    private bool $removeUnindexable = false;
+
+    /**
      * @param array<non-empty-string, array<class-string, list<int|string>>> $identifiersByIndex Index name (without prefix) => class name => normalized identifiers
      */
     public function __construct(
         private readonly array $identifiersByIndex,
+        bool $removeUnindexable = false,
     ) {
+        $this->removeUnindexable = $removeUnindexable;
+    }
+
+    /**
+     * Whether entities that no longer satisfy their index's `index_if` should be removed.
+     *
+     * The `get` prefix is what carries the flag across a transport. Messenger's Symfony
+     * serializer normalizes through `ObjectNormalizer`, which reads a private property
+     * through a `get`/`is`/`has`/`can` accessor; up to symfony/serializer 8.0 that is the
+     * only name it looks for, so an unprefixed accessor left the flag out of the payload
+     * and the handler read the constructor default instead.
+     */
+    public function getRemoveUnindexable(): bool
+    {
+        return $this->removeUnindexable;
     }
 
     /**
