@@ -11,12 +11,11 @@ use Meilisearch\Bundle\SettingsProvider;
 use Meilisearch\Bundle\Tests\Entity\Article;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Client;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * What reaches the engine when a class scoped index gets its filterable attributes from a
@@ -128,33 +127,27 @@ final class SettingsUpdaterClassScopingTest extends TestCase
      */
     private function updater(array $indices): SettingsUpdater
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
-            $path = $request->getUri()->getPath();
-            $body = (string) $request->getBody();
-
-            if ('PUT' === $request->getMethod()) {
-                $this->sent[] = [$request->getMethod().' '.$path, json_decode($body, true, 512, \JSON_THROW_ON_ERROR)];
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            if ('PUT' === $method) {
+                $this->sent[] = [$method.' '.parse_url($url, \PHP_URL_PATH), json_decode($options['body'], true, 512, \JSON_THROW_ON_ERROR)];
             }
 
-            return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+            return new MockResponse(json_encode([
                 'taskUid' => 1,
                 'uid' => 1,
                 'indexUid' => 'app_shared',
                 'status' => 'succeeded',
                 'type' => 'settingsUpdate',
                 'enqueuedAt' => '2026-01-01T00:00:00Z',
-            ], \JSON_THROW_ON_ERROR));
+            ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
         });
 
         $searchManager = $this->createStub(SearchManagerInterface::class);
         $searchManager->method('getConfiguration')->willReturn(new Collection(['indices' => $indices]));
 
-        $factory = new Psr17Factory();
-
         return new SettingsUpdater(
             $searchManager,
-            new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory),
+            new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient)),
             $this->createStub(EventDispatcherInterface::class),
         );
     }

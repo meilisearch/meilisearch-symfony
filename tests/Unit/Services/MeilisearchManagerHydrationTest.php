@@ -14,10 +14,10 @@ use Meilisearch\Bundle\Tests\Entity\ContentItem;
 use Meilisearch\Bundle\Tests\Entity\Podcast;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Client;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -78,20 +78,15 @@ final class MeilisearchManagerHydrationTest extends TestCase
      */
     private function createManager(string $configuredClass, ?string $classAttribute, object $loaded): MeilisearchManager
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturn(new Response(
-            200,
-            ['Content-Type' => 'application/json'],
-            json_encode([
-                'indexUid' => 'app_content',
-                'hits' => [['id' => 1]],
-                'query' => '',
-                'processingTimeMs' => 1,
-                'limit' => 20,
-                'offset' => 0,
-                'estimatedTotalHits' => 1,
-            ], \JSON_THROW_ON_ERROR),
-        ));
+        $httpClient = new MockHttpClient(new MockResponse(json_encode([
+            'indexUid' => 'app_content',
+            'hits' => [['id' => 1]],
+            'query' => '',
+            'processingTimeMs' => 1,
+            'limit' => 20,
+            'offset' => 0,
+            'estimatedTotalHits' => 1,
+        ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]));
 
         $dataProvider = $this->createStub(DataProviderInterface::class);
         $dataProvider->method('loadByIdentifiers')->willReturn([$loaded]);
@@ -101,11 +96,9 @@ final class MeilisearchManagerHydrationTest extends TestCase
         $registry = $this->createStub(DataProviderRegistryInterface::class);
         $registry->method('getDataProvider')->willReturn($dataProvider);
 
-        $factory = new Psr17Factory();
-
         return new MeilisearchManager(
             $this->createStub(NormalizerInterface::class),
-            new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory)),
+            new Engine(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient))),
             $this->createStub(PropertyAccessorInterface::class),
             $registry,
             [

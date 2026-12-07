@@ -17,12 +17,11 @@ use Meilisearch\Bundle\Tests\Entity\Podcast;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Bundle\Tests\Entity\Publishable;
 use Meilisearch\Client;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -321,11 +320,10 @@ final class MeilisearchManagerClassScopingTest extends TestCase
      */
     private function createManager(?array $indices = null, int $batchSize = 100): MeilisearchManager
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
-            $path = $request->getUri()->getPath();
-            $this->sentRequests[] = $request->getMethod().' '.$path;
-            $body = (string) $request->getBody();
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $path = (string) parse_url($url, \PHP_URL_PATH);
+            $this->sentRequests[] = $method.' '.$path;
+            $body = $options['body'];
             $this->sentBodies[] = '' === $body ? [] : json_decode($body, true, 512, \JSON_THROW_ON_ERROR);
 
             $payload = match (true) {
@@ -343,7 +341,7 @@ final class MeilisearchManagerClassScopingTest extends TestCase
                 ],
             };
 
-            return new Response(200, ['Content-Type' => 'application/json'], json_encode($payload, \JSON_THROW_ON_ERROR));
+            return new MockResponse(json_encode($payload, \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
         });
 
         $provider = $this->createStub(DataProviderInterface::class);
@@ -360,11 +358,9 @@ final class MeilisearchManagerClassScopingTest extends TestCase
         $normalizer = $this->createStub(NormalizerInterface::class);
         $normalizer->method('normalize')->willReturn(['title' => 'A document']);
 
-        $factory = new Psr17Factory();
-
         return new MeilisearchManager(
             $normalizer,
-            new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory)),
+            new Engine(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient))),
             $this->createStub(PropertyAccessorInterface::class),
             $registry,
             [
