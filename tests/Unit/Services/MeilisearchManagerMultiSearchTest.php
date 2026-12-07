@@ -13,11 +13,10 @@ use Meilisearch\Bundle\Services\MeilisearchManager;
 use Meilisearch\Bundle\Tests\Entity\Movie;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Client;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -109,10 +108,9 @@ final class MeilisearchManagerMultiSearchTest extends TestCase
 
     private function createManager(): MeilisearchManager
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
-            $this->sentRequests[] = $request->getMethod().' '.$request->getUri()->getPath();
-            $this->sentBodies[] = json_decode((string) $request->getBody(), true, 512, \JSON_THROW_ON_ERROR);
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $this->sentRequests[] = $method.' '.parse_url($url, \PHP_URL_PATH);
+            $this->sentBodies[] = json_decode($options['body'], true, 512, \JSON_THROW_ON_ERROR);
 
             // One result per query, in the order asked for, as the engine answers.
             $results = [];
@@ -128,9 +126,9 @@ final class MeilisearchManagerMultiSearchTest extends TestCase
                 ];
             }
 
-            return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+            return new MockResponse(json_encode([
                 'results' => $results,
-            ], \JSON_THROW_ON_ERROR));
+            ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
         });
 
         $registry = $this->createStub(DataProviderRegistryInterface::class);
@@ -140,11 +138,9 @@ final class MeilisearchManagerMultiSearchTest extends TestCase
             )
         );
 
-        $factory = new Psr17Factory();
-
         return new MeilisearchManager(
             $this->createStub(NormalizerInterface::class),
-            new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory)),
+            new Engine(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient))),
             $this->createStub(PropertyAccessorInterface::class),
             $registry,
             [
