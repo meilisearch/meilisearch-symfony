@@ -328,10 +328,10 @@ final class MeilisearchManagerClassScopingTest extends TestCase
 
             $payload = match (true) {
                 str_ends_with($path, '/multi-search') => ['results' => array_map(
-                    static fn (array $query): array => self::searchResponse($query['indexUid']),
+                    static fn (array $query): array => self::searchResponse($query['indexUid'], $query),
                     $this->sentBodies[array_key_last($this->sentBodies)]['queries'],
                 )],
-                str_ends_with($path, '/search') => self::searchResponse('app_content'),
+                str_ends_with($path, '/search') => self::searchResponse('app_content', $this->sentBodies[array_key_last($this->sentBodies)]),
                 default => [
                     'taskUid' => 1,
                     'indexUid' => 'app_content',
@@ -376,15 +376,32 @@ final class MeilisearchManagerClassScopingTest extends TestCase
     }
 
     /**
+     * Meilisearch answers a search carrying `page` or `hitsPerPage` with `totalHits`, and an
+     * offset/limit search with `estimatedTotalHits`; `Engine::count()` asks for `hitsPerPage => 0`.
+     *
+     * @param array<string, mixed> $query
+     *
      * @return array<string, mixed>
      */
-    private static function searchResponse(string $indexUid): array
+    private static function searchResponse(string $indexUid, array $query = []): array
     {
-        return [
+        $response = [
             'indexUid' => $indexUid,
             'hits' => [],
             'query' => '',
             'processingTimeMs' => 1,
+        ];
+
+        if (isset($query['page']) || isset($query['hitsPerPage'])) {
+            return $response + [
+                'page' => $query['page'] ?? 1,
+                'hitsPerPage' => $query['hitsPerPage'] ?? 20,
+                'totalHits' => 0,
+                'totalPages' => 0,
+            ];
+        }
+
+        return $response + [
             'limit' => 20,
             'offset' => 0,
             'estimatedTotalHits' => 0,
