@@ -12,11 +12,10 @@ use Meilisearch\Bundle\Tests\Entity\Comment;
 use Meilisearch\Bundle\Tests\Entity\Movie;
 use Meilisearch\Client;
 use Meilisearch\Contracts\FacetSearchQuery;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -86,23 +85,20 @@ final class MeilisearchManagerFacetSearchTest extends TestCase
 
     private function createManager(): MeilisearchManager
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
-            $this->sentRequests[] = $request->getMethod().' '.$request->getUri()->getPath();
-            $this->sentBodies[] = json_decode((string) $request->getBody(), true, 512, \JSON_THROW_ON_ERROR);
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $this->sentRequests[] = $method.' '.parse_url($url, \PHP_URL_PATH);
+            $this->sentBodies[] = json_decode($options['body'], true, 512, \JSON_THROW_ON_ERROR);
 
-            return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+            return new MockResponse(json_encode([
                 'facetHits' => [['value' => 'romance', 'count' => 3]],
                 'facetQuery' => 'rom',
                 'processingTimeMs' => 1,
-            ], \JSON_THROW_ON_ERROR));
+            ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
         });
-
-        $factory = new Psr17Factory();
 
         return new MeilisearchManager(
             $this->createStub(NormalizerInterface::class),
-            new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory)),
+            new Engine(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient))),
             $this->createStub(PropertyAccessorInterface::class),
             $this->createStub(DataProviderRegistryInterface::class),
             [
