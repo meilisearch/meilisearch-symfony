@@ -118,6 +118,8 @@ interface SearchManagerInterface
     public function rawSearch(string $className, string $query = '', array $searchParams = []): array;
 
     /**
+     * Counts every match, up to the index's `pagination.maxTotalHits` setting, 1000 by default.
+     *
      * @param class-string $className
      * @param array<mixed> $searchParams
      *
