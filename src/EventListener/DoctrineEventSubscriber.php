@@ -15,7 +15,11 @@ final class DoctrineEventSubscriber
 
     public function postUpdate(LifecycleEventArgs $args): void
     {
-        $this->searchManager->index($args->getObject());
+        // An update can make an entity stop qualifying for its index, and it is already in there,
+        // so it has to come out. A persist cannot: there is nothing to remove yet, and asking
+        // would be the pointless request #410 removed.
+        // @phpstan-ignore arguments.count (BC layer, real parameter in the next major)
+        $this->searchManager->index($args->getObject(), true);
     }
 
     public function postPersist(LifecycleEventArgs $args): void

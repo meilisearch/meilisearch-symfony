@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle;
 
+use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Client;
 use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Http;
@@ -221,9 +222,24 @@ final class Engine
      *
      * @param array<mixed> $searchParams
      */
+    /**
+     * The engine ranks at most `pagination.maxTotalHits` documents per query, 1000 by default, and
+     * since Meilisearch 1.59.0 reports no more than that as the total, so a count saturates there.
+     */
     public function count(string $query, string $indexName, array $searchParams): int
     {
-        return $this->client->index($indexName)->search($query, $this->verbatim($searchParams))->getHitsCount();
+        // Hits on a page are not matches in the index: a search returns at most `limit` of them,
+        // which defaults to 20, plus an estimate of the rest. `hitsPerPage` switches the engine to
+        // the exhaustive count it reports as `totalHits`, and asking for none of the hits keeps
+        // the response empty.
+        $response = $this->client->index($indexName)->search($query, $this->verbatim(['hitsPerPage' => 0] + $searchParams));
+        $totalHits = $response->getTotalHits();
+
+        if (null === $totalHits) {
+            throw new LogicException(\sprintf('There is no "totalHits" key in the search results of index "%s".', $indexName));
+        }
+
+        return $totalHits;
     }
 
     /**

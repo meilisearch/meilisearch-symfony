@@ -24,6 +24,7 @@ class Tag implements NormalizableInterface
     #[ORM\Column(type: Types::SMALLINT)]
     private int $count = 0;
 
+    #[ORM\Column(type: Types::BOOLEAN, options: ['default' => true])]
     private bool $public = true;
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]

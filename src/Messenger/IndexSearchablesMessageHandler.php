@@ -58,7 +58,8 @@ final class IndexSearchablesMessageHandler
                         continue;
                     }
 
-                    $this->searchManager->index($objects);
+                    // @phpstan-ignore arguments.count (BC layer, real parameter in the next major)
+                    $this->searchManager->index($objects, $message->getRemoveUnindexable());
                 }
             }
         }
