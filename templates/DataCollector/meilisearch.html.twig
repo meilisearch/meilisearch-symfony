@@ -1,0 +1,98 @@
+{% extends '@WebProfiler/Profiler/layout.html.twig' %}
+
+{% block toolbar %}
+    {% set icon %}
+        {{ source('@Meilisearch/DataCollector/meilisearch.svg') }}
+        <span class="sf-toolbar-value">{{ collector.callCount }}</span>
+        {% if collector.callCount %}
+          <span class="sf-toolbar-label">in {{ '%.1f'|format(collector.duration) }} ms</span>
+        {% endif %}
+    {% endset %}
+
+    {% set text %}
+        <div class="sf-toolbar-info-piece">
+            <b>Operations</b>
+            <span>{{ collector.callCount }}</span>
+        </div>
+        <div class="sf-toolbar-info-piece">
+            <b>Total time</b>
+            <span>{{ '%.2f'|format(collector.duration) }} ms</span>
+        </div>
+    {% endset %}
+
+    {{ include('@WebProfiler/Profiler/toolbar_item.html.twig', { link: profiler_url }) }}
+{% endblock %}
+
+{% block menu %}
+    <span class="label {{ collector.callCount ? '' : 'disabled' }}">
+        <span class="icon">{{ source('@Meilisearch/DataCollector/meilisearch.svg') }}</span>
+        <strong>Meilisearch</strong>
+        {% if collector.callCount %}
+            <span class="count">
+                <span>{{ collector.callCount }}</span>
+                <span>{{ '%.1f'|format(collector.duration) }} ms</span>
+            </span>
+        {% endif %}
+    </span>
+{% endblock %}
+
+{% block panel %}
+    <h2>Meilisearch</h2>
+
+    <div class="metrics">
+        <div class="metric">
+            <span class="value">{{ collector.callCount }}</span>
+            <span class="label">Operations</span>
+        </div>
+        <div class="metric">
+            <span class="value">{{ '%.2f'|format(collector.duration) }} <span class="unit">ms</span></span>
+            <span class="label">Total time</span>
+        </div>
+    </div>
+
+    {% if collector.calls is empty %}
+        <div class="empty">
+            <p>No Meilisearch operation was performed.</p>
+        </div>
+    {% else %}
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">Operation</th>
+                    <th scope="col">Index</th>
+                    <th scope="col">Query</th>
+                    <th scope="col">Result</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Memory</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for call in collector.calls %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>
+                            <code>{{ call.method }}</code>
+                            {% if call.params is not empty %}
+                                {{ profiler_dump(call.params) }}
+                            {% endif %}
+                        </td>
+                        <td>{{ call.indexes is empty ? '(none)' : call.indexes|join(', ') }}</td>
+                        <td>{{ call.query is null ? '(n/a)' : (call.query == '' ? '(empty)' : call.query) }}</td>
+                        <td>{{ call.result }}</td>
+                        <td class="font-normal text-small text-muted nowrap">{{ '%.2f'|format(call.duration) }} ms</td>
+                        <td class="font-normal text-small text-muted nowrap">{{ '%.1f'|format(call.memory / 1024) }} KiB</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
+    <p>
+        <a href="https://www.meilisearch.com/docs">Read Meilisearch documentation</a>
+        <br />
+        <a href="https://github.com/meilisearch/meilisearch-php">Read Meilisearch PHP SDK documentation</a>
+        <br />
+        <a href="https://github.com/meilisearch/meilisearch-symfony">Read Meilisearch Symfony bundle documentation</a>
+    </p>
+{% endblock %}
