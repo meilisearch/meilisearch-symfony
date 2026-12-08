@@ -10,11 +10,10 @@ use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\Services\MeilisearchManager;
 use Meilisearch\Bundle\Tests\Entity\Tag;
 use Meilisearch\Client;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
@@ -175,21 +174,18 @@ final class MeilisearchManagerIndexIfTest extends TestCase
 
     private function createEngine(): Engine
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
-            $this->sentRequests[] = $request->getMethod().' '.$request->getUri()->getPath();
+        $httpClient = new MockHttpClient(function (string $method, string $url): MockResponse {
+            $this->sentRequests[] = $method.' '.parse_url($url, \PHP_URL_PATH);
 
-            return new Response(202, ['Content-Type' => 'application/json'], json_encode([
+            return new MockResponse(json_encode([
                 'taskUid' => \count($this->sentRequests),
                 'indexUid' => 'app_tags',
                 'status' => 'enqueued',
                 'type' => 'documentDeletion',
                 'enqueuedAt' => '2026-01-01T00:00:00Z',
-            ], \JSON_THROW_ON_ERROR));
+            ], \JSON_THROW_ON_ERROR), ['http_code' => 202] + ['response_headers' => ['content-type' => 'application/json']]);
         });
 
-        $factory = new Psr17Factory();
-
-        return new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory));
+        return new Engine(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient)));
     }
 }
