@@ -80,7 +80,11 @@ final class SettingsUpdater
             }
 
             if ('filterableAttributes' === $variable && [] !== $scoping && \is_array($value)) {
-                $value = array_values(array_unique([...$value, ...$scoping]));
+                foreach ($scoping as $attribute) {
+                    if (!\in_array($attribute, $value, true)) {
+                        $value[] = $attribute;
+                    }
+                }
             }
 
             // Update

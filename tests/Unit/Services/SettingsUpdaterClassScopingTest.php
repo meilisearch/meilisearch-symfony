@@ -77,14 +77,37 @@ final class SettingsUpdaterClassScopingTest extends TestCase
         ], $this->sent);
     }
 
+    public function testGranularFilterableRulesArePreservedWhenMergingTheScopingAttribute(): void
+    {
+        $rules = [
+            [
+                'attributePatterns' => ['title'],
+                'features' => ['facetSearch' => false, 'filter' => ['equality' => true, 'comparison' => false]],
+            ],
+            [
+                'attributePatterns' => ['publishedAt'],
+                'features' => ['facetSearch' => true, 'filter' => ['equality' => true, 'comparison' => true]],
+            ],
+        ];
+
+        $this->updater([
+            $this->index('scoped', Article::class, '_meilisearch_class', $this->provider($rules)),
+            $this->index('scoped', Post::class, '_meilisearch_class', ['_meilisearch_class']),
+        ])->update('app_scoped');
+
+        self::assertSame([
+            ['PUT /indexes/app_scoped/settings/filterable-attributes', [...$rules, '_meilisearch_class']],
+        ], $this->sent);
+    }
+
     /**
-     * @param list<string> $attributes
+     * @param list<string|array<string, mixed>> $attributes
      */
     private function provider(array $attributes): SettingsProvider
     {
         return new class($attributes) implements SettingsProvider {
             /**
-             * @param list<string> $attributes
+             * @param list<string|array<string, mixed>> $attributes
              */
             public function __construct(private readonly array $attributes)
             {
