@@ -8,6 +8,7 @@ use Matthias\SymfonyConfigTest\PhpUnit\ConfigurationTestCaseTrait;
 use Meilisearch\Bundle\DependencyInjection\Configuration;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Config\Definition\Processor;
 
 final class ConfigurationTest extends KernelTestCase
 {
@@ -53,6 +54,301 @@ final class ConfigurationTest extends KernelTestCase
                 ],
             ],
         ]);
+    }
+
+    /**
+     * @param array<mixed> $settings
+     */
+    #[DataProvider('dataTestInvalidSettings')]
+    public function testAnInvalidSettingIsRejected(array $settings, string $expectedMessage): void
+    {
+        $this->assertConfigurationIsInvalid(self::configWithSettings($settings), $expectedMessage);
+    }
+
+    /**
+     * @param array<mixed> $settings
+     * @param array<mixed> $expected
+     */
+    #[DataProvider('dataTestProcessedSettings')]
+    public function testSettingsAreProcessedWithoutLeakingUnsetOnes(array $settings, array $expected): void
+    {
+        $processed = (new Processor())->processConfiguration(new Configuration(), self::configWithSettings($settings));
+
+        self::assertSame($expected, $processed['indices'][0]['settings']);
+    }
+
+    public function testAnIndexThatConfiguresNoSettingsEmitsNone(): void
+    {
+        $processed = (new Processor())->processConfiguration(new Configuration(), [
+            'meilisearch' => ['indices' => [['name' => 'items', 'class' => 'App\Entity\Post']]],
+        ]);
+
+        self::assertArrayNotHasKey('settings', $processed['indices'][0]);
+    }
+
+    public function testCrossFragmentSettingsOverrideReplacesInsteadOfDeepMerging(): void
+    {
+        $processed = (new Processor())->processConfiguration(new Configuration(), [
+            [
+                'indices' => [
+                    'items' => [
+                        'name' => 'items',
+                        'class' => 'App\Entity\Post',
+                        'settings' => [
+                            'pagination' => ['maxTotalHits' => 10],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'indices' => [
+                    'items' => [
+                        'settings' => [
+                            'pagination' => ['_service' => '@App\Pagination'],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        self::assertSame(
+            ['pagination' => ['_service' => '@App\Pagination']],
+            $processed['indices']['items']['settings']
+        );
+    }
+
+    /**
+     * @return iterable<array{settings: array<mixed>, expectedMessage: string}>
+     */
+    public static function dataTestInvalidSettings(): iterable
+    {
+        yield 'an unknown setting names the one it nearly matched' => [
+            'settings' => ['filterableAttribute' => ['genre']],
+            'expectedMessage' => 'Did you mean "filterableAttributes"?',
+        ];
+        yield 'a setting given the wrong type' => [
+            'settings' => ['searchCutoffMs' => 'soon'],
+            'expectedMessage' => 'Expected "int", but got "string"',
+        ];
+        yield 'a value outside an enum names the permissible ones' => [
+            'settings' => ['proximityPrecision' => 'byWords'],
+            'expectedMessage' => 'The value "byWords" is not allowed for path "meilisearch.indices.0.settings.proximityPrecision"',
+        ];
+        yield 'a scalar setting given a list' => [
+            'settings' => ['distinctAttribute' => ['product_id']],
+            'expectedMessage' => 'Expected "scalar", but got "array"',
+        ];
+        yield 'a list setting given a map' => [
+            'settings' => ['stopWords' => ['a' => 'b']],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'synonyms given a bare string instead of a list' => [
+            'settings' => ['synonyms' => ['wolverine' => 'logan']],
+            'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms',
+        ];
+        yield 'synonyms given a list holding something other than a word' => [
+            'settings' => ['synonyms' => ['wolverine' => ['logan', 42]]],
+            'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms',
+        ];
+        yield 'a list of scalars given a nested list' => [
+            'settings' => ['stopWords' => [['the']]],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'a list setting given a bare scalar' => [
+            'settings' => ['stopWords' => 'the'],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'a facet sorted by something the engine does not know' => [
+            'settings' => ['faceting' => ['sortFacetValuesBy' => ['genre' => 'frequency']]],
+            'expectedMessage' => 'The "sortFacetValuesBy" setting must be a map of each facet to "alpha", "count" or "sampledCount"',
+        ];
+        yield 'a list of strings given a boolean' => [
+            'settings' => ['stopWords' => [false]],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'an attribute name given a number' => [
+            'settings' => ['distinctAttribute' => 42],
+            'expectedMessage' => 'The "distinctAttribute" setting must be an attribute name',
+        ];
+        yield 'a provider standing beside the setting it would provide' => [
+            'settings' => ['faceting' => ['_service' => '@App\\Faceting', 'maxValuesPerFacet' => 10]],
+            'expectedMessage' => 'The "faceting" setting referencing a SettingsProvider holds "_service" alone',
+        ];
+        yield 'a nested _service on faceting.sortFacetValuesBy is rejected without advertising _service' => [
+            'settings' => ['faceting' => ['sortFacetValuesBy' => ['_service' => '@App\\SortFacetValuesBy']]],
+            'expectedMessage' => 'The "sortFacetValuesBy" setting must be a map of each facet to "alpha", "count" or "sampledCount". Got:',
+        ];
+        yield 'a nested _service on typoTolerance.disableOnWords is rejected without advertising _service' => [
+            'settings' => ['typoTolerance' => ['disableOnWords' => ['_service' => '@App\\DisableOnWords']]],
+            'expectedMessage' => 'The "disableOnWords" setting must be a list of strings. Got:',
+        ];
+        yield 'a nested _service on typoTolerance.disableOnAttributes is rejected without advertising _service' => [
+            'settings' => ['typoTolerance' => ['disableOnAttributes' => ['_service' => '@App\\DisableOnAttributes']]],
+            'expectedMessage' => 'The "disableOnAttributes" setting must be a list of strings. Got:',
+        ];
+        yield 'an integer _service on faceting is rejected' => [
+            'settings' => ['faceting' => ['_service' => 123]],
+            'expectedMessage' => 'The "_service" setting must be a non-empty string referencing a SettingsProvider',
+        ];
+        yield 'a boolean _service on pagination is rejected' => [
+            'settings' => ['pagination' => ['_service' => true]],
+            'expectedMessage' => 'The "_service" setting must be a non-empty string referencing a SettingsProvider',
+        ];
+        yield 'an integer _service on typoTolerance is rejected' => [
+            'settings' => ['typoTolerance' => ['_service' => 123]],
+            'expectedMessage' => 'The "_service" setting must be a non-empty string referencing a SettingsProvider',
+        ];
+        yield 'an empty string _service on faceting is rejected' => [
+            'settings' => ['faceting' => ['_service' => '']],
+            'expectedMessage' => 'cannot contain an empty value',
+        ];
+        yield 'an empty string _service on pagination is rejected' => [
+            'settings' => ['pagination' => ['_service' => '']],
+            'expectedMessage' => 'cannot contain an empty value',
+        ];
+        yield 'an empty string _service on typoTolerance is rejected' => [
+            'settings' => ['typoTolerance' => ['_service' => '']],
+            'expectedMessage' => 'cannot contain an empty value',
+        ];
+        yield 'an integer _service on a list setting is rejected' => [
+            'settings' => ['stopWords' => ['_service' => 123]],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'a boolean _service on a list setting is rejected' => [
+            'settings' => ['filterableAttributes' => ['_service' => true]],
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list of attribute names or attribute-pattern objects, or hold a single "_service" key',
+        ];
+        yield 'an integer _service on a map setting is rejected' => [
+            'settings' => ['synonyms' => ['_service' => 123]],
+            'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms, or hold a single "_service" key',
+        ];
+        yield 'an empty string _service on a list setting is rejected' => [
+            'settings' => ['stopWords' => ['_service' => '']],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'an empty string _service on a map setting is rejected' => [
+            'settings' => ['synonyms' => ['_service' => '']],
+            'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms, or hold a single "_service" key',
+        ];
+        yield 'a boolean where faceting expects an array' => [
+            'settings' => ['faceting' => true],
+            'expectedMessage' => 'The "faceting" setting must be an array. Got: true.',
+        ];
+        yield 'a boolean where pagination expects an array' => [
+            'settings' => ['pagination' => true],
+            'expectedMessage' => 'The "pagination" setting must be an array. Got: true.',
+        ];
+        yield 'a boolean where typo tolerance expects an array' => [
+            'settings' => ['typoTolerance' => false],
+            'expectedMessage' => 'The "typoTolerance" setting must be an array. Got: false.',
+        ];
+        yield 'a boolean where the typo word size expects an array' => [
+            'settings' => ['typoTolerance' => ['minWordSizeForTypos' => true]],
+            'expectedMessage' => 'The "minWordSizeForTypos" setting must be an array. Got: true.',
+        ];
+        yield 'a filterable attribute given a number' => [
+            'settings' => ['filterableAttributes' => [42]],
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list of attribute names or attribute-pattern objects',
+        ];
+        yield 'a filterable pattern missing its patterns' => [
+            'settings' => ['filterableAttributes' => [['features' => ['facetSearch' => true, 'filter' => ['equality' => true, 'comparison' => false]]]]],
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list of attribute names or attribute-pattern objects',
+        ];
+        yield 'a localized attribute given a bare name' => [
+            'settings' => ['localizedAttributes' => ['title']],
+            'expectedMessage' => 'The "localizedAttributes" setting must be a list of objects with "locales" and "attributePatterns"',
+        ];
+        yield 'a localized attribute given an empty locale' => [
+            'settings' => ['localizedAttributes' => [['locales' => [''], 'attributePatterns' => ['title']]]],
+            'expectedMessage' => 'The "localizedAttributes" setting must be a list of objects with "locales" and "attributePatterns"',
+        ];
+    }
+
+    /**
+     * @return iterable<array{settings: array<mixed>, expected: array<mixed>}>
+     */
+    public static function dataTestProcessedSettings(): iterable
+    {
+        yield 'a setting nobody configured is absent, not an empty list' => [
+            'settings' => ['stopWords' => ['the', 'a']],
+            'expected' => ['stopWords' => ['the', 'a']],
+        ];
+        yield 'an explicitly empty list is kept, since Meilisearch reads it as a reset' => [
+            'settings' => ['stopWords' => []],
+            'expected' => ['stopWords' => []],
+        ];
+        yield 'an explicitly null setting is the same as leaving it out' => [
+            'settings' => ['stopWords' => null, 'distinctAttribute' => 'sku'],
+            'expected' => ['distinctAttribute' => 'sku'],
+        ];
+        yield 'a SettingsProvider reference is left for the extension to resolve' => [
+            'settings' => ['stopWords' => ['_service' => '@App\StopWords']],
+            'expected' => ['stopWords' => ['_service' => '@App\StopWords']],
+        ];
+        yield 'a dashed synonym keeps its key' => [
+            'settings' => ['synonyms' => ['wi-fi' => ['wifi', 'wi fi']]],
+            'expected' => ['synonyms' => ['wi-fi' => ['wifi', 'wi fi']]],
+        ];
+        yield 'a dashed facet keeps its key' => [
+            'settings' => ['faceting' => ['sortFacetValuesBy' => ['wi-fi' => 'count']]],
+            'expected' => ['faceting' => ['sortFacetValuesBy' => ['wi-fi' => 'count']]],
+        ];
+        yield 'a partly configured group carries only what was given' => [
+            'settings' => ['faceting' => ['maxValuesPerFacet' => 10]],
+            'expected' => ['faceting' => ['maxValuesPerFacet' => 10]],
+        ];
+        yield 'a filterable attribute may be a name or a pattern object' => [
+            'settings' => ['filterableAttributes' => ['genre', ['attributePatterns' => ['genre*'], 'features' => ['facetSearch' => false, 'filter' => ['equality' => true, 'comparison' => false]]]]],
+            'expected' => ['filterableAttributes' => ['genre', ['attributePatterns' => ['genre*'], 'features' => ['facetSearch' => false, 'filter' => ['equality' => true, 'comparison' => false]]]]],
+        ];
+        yield 'a localized attribute pairs locales with patterns' => [
+            'settings' => ['localizedAttributes' => [['locales' => ['jpn'], 'attributePatterns' => ['*_ja']]]],
+            'expected' => ['localizedAttributes' => [['locales' => ['jpn'], 'attributePatterns' => ['*_ja']]]],
+        ];
+        yield 'an explicit empty structured setting is kept' => [
+            'settings' => ['pagination' => []],
+            'expected' => ['pagination' => []],
+        ];
+        yield 'a null child is omitted and false and zero are kept' => [
+            'settings' => ['typoTolerance' => ['enabled' => false, 'disableOnNumbers' => null, 'minWordSizeForTypos' => ['oneTypo' => 0, 'twoTypos' => null]]],
+            'expected' => ['typoTolerance' => ['enabled' => false, 'minWordSizeForTypos' => ['oneTypo' => 0]]],
+        ];
+        yield 'typo tolerance nests without leaking the keys left out' => [
+            'settings' => ['typoTolerance' => ['enabled' => true, 'minWordSizeForTypos' => ['oneTypo' => 5]]],
+            'expected' => ['typoTolerance' => ['enabled' => true, 'minWordSizeForTypos' => ['oneTypo' => 5]]],
+        ];
+        yield 'a numeric word is a word, even though PHP makes its key an int' => [
+            'settings' => ['synonyms' => ['1984' => ['nineteen eighty-four']]],
+            'expected' => ['synonyms' => [1984 => ['nineteen eighty-four']]],
+        ];
+        yield 'a structured setting may defer to a SettingsProvider' => [
+            'settings' => ['faceting' => ['_service' => '@App\\Faceting']],
+            'expected' => ['faceting' => ['_service' => '@App\\Faceting']],
+        ];
+        yield 'so may pagination and typo tolerance' => [
+            'settings' => ['pagination' => ['_service' => '@App\\Pagination'], 'typoTolerance' => ['_service' => '@App\\Typo']],
+            'expected' => ['pagination' => ['_service' => '@App\\Pagination'], 'typoTolerance' => ['_service' => '@App\\Typo']],
+        ];
+    }
+
+    /**
+     * @param array<mixed> $settings
+     *
+     * @return array<mixed>
+     */
+    private static function configWithSettings(array $settings): array
+    {
+        return [
+            'meilisearch' => [
+                'indices' => [
+                    [
+                        'name' => 'items',
+                        'class' => 'App\Entity\Post',
+                        'settings' => $settings,
+                    ],
+                ],
+            ],
+        ];
     }
 
     /**
@@ -154,7 +450,6 @@ final class ConfigurationTest extends KernelTestCase
                         'enable_serializer_groups' => false,
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
-                        'settings' => [],
                         'type' => 'orm',
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
@@ -167,7 +462,6 @@ final class ConfigurationTest extends KernelTestCase
                         'enable_serializer_groups' => true,
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
-                        'settings' => [],
                         'type' => 'orm',
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
@@ -330,7 +624,7 @@ final class ConfigurationTest extends KernelTestCase
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
                         'settings' => [
-                            'distinctAttribute' => ['product_id'],
+                            'distinctAttribute' => 'product_id',
                         ],
                         'type' => 'orm',
                         'data_provider' => null,
@@ -382,7 +676,7 @@ final class ConfigurationTest extends KernelTestCase
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
                         'settings' => [
-                            'proximityPrecision' => ['byWord'],
+                            'proximityPrecision' => 'byWord',
                         ],
                         'type' => 'orm',
                         'data_provider' => null,
@@ -468,7 +762,6 @@ final class ConfigurationTest extends KernelTestCase
                         'enable_serializer_groups' => false,
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
-                        'settings' => [],
                         'type' => 'orm',
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
@@ -481,7 +774,6 @@ final class ConfigurationTest extends KernelTestCase
                         'enable_serializer_groups' => false,
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
-                        'settings' => [],
                         'type' => 'orm',
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
@@ -525,7 +817,6 @@ final class ConfigurationTest extends KernelTestCase
                         'enable_serializer_groups' => false,
                         'serializer_groups' => ['searchable'],
                         'index_if' => null,
-                        'settings' => [],
                         'type' => 'orm',
                         'data_provider' => null,
                         'id_normalizer' => 'acme.id_normalizer',
@@ -590,12 +881,6 @@ final class ConfigurationTest extends KernelTestCase
     {
         yield 'array is acceptable' => [
             'value' => [],
-        ];
-        yield 'array with arbitrary key is acceptable' => [
-            'value' => [
-                'key' => 'value',
-                'key2' => 'value2',
-            ],
         ];
         yield 'null is acceptable' => [
             'value' => null,
