@@ -73,6 +73,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -99,6 +103,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -131,6 +139,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -147,6 +159,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                     1 => [
                         'name' => 'tags',
@@ -159,6 +172,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                 ],
             ],
@@ -206,6 +220,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                     [
                         'name' => 'items',
@@ -218,6 +233,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                 ],
                 'nbResults' => 20,
@@ -225,6 +241,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -264,6 +284,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                 ],
                 'nbResults' => 20,
@@ -271,6 +292,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -311,6 +336,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                 ],
                 'nbResults' => 20,
@@ -318,6 +344,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -358,6 +388,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'objectID',
+                        'class_scoping' => null,
                     ],
                 ],
                 'nbResults' => 20,
@@ -365,6 +396,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -388,6 +423,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'acme.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -414,6 +453,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -430,6 +473,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'postId',
+                        'class_scoping' => null,
                     ],
                     1 => [
                         'name' => 'tags',
@@ -442,6 +486,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
                         'primary_key' => 'tagId',
+                        'class_scoping' => null,
                     ],
                 ],
             ],
@@ -465,6 +510,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => false,
                     'bus' => null,
@@ -481,6 +530,7 @@ final class ConfigurationTest extends KernelTestCase
                         'data_provider' => null,
                         'id_normalizer' => 'acme.id_normalizer',
                         'primary_key' => 'postId',
+                        'class_scoping' => null,
                     ],
                 ],
             ],
@@ -504,6 +554,10 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'class_scoping' => [
+                    'enabled' => false,
+                    'attribute' => '_meilisearch_class',
+                ],
                 'messenger' => [
                     'enabled' => true,
                     'bus' => 'app.custom_bus',

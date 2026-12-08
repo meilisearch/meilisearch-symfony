@@ -1,0 +1,19 @@
+meilisearch:
+  url: '%env(MEILISEARCH_URL)%'
+  api_key: '%env(MEILISEARCH_API_KEY)%'
+  prefix: '%env(MEILISEARCH_PREFIX)%_'
+  nbResults: 12
+  batchSize: 100
+  class_scoping:
+    enabled: true
+  indices:
+    - name: scoped_content
+      class: 'Meilisearch\Bundle\Tests\Entity\ContentItem'
+      settings:
+        filterableAttributes: ['title']
+    - name: unscoped_posts
+      class: 'Meilisearch\Bundle\Tests\Entity\Post'
+      class_scoping: false
+      enable_serializer_groups: true
+      settings:
+        filterableAttributes: ['title']
