@@ -203,6 +203,23 @@ final class TraceableMeilisearchManagerTest extends TestCase
         self::assertSame(['movies'], $manager->getCalls()[0]['indexes']);
     }
 
+    public function testResetClearsTheRecordedCalls(): void
+    {
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->method('search')->willReturn(new SearchResults([], '', 0));
+
+        $manager = new TraceableMeilisearchManager($inner);
+        $manager->search(Movie::class);
+
+        self::assertCount(1, $manager->getCalls());
+
+        $manager->reset();
+
+        self::assertSame([], $manager->getCalls());
+    }
+
     private function task(int $uid = 42, string $status = 'succeeded'): Task
     {
         return Task::fromArray([

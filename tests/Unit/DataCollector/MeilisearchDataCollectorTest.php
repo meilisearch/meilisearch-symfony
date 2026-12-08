@@ -55,6 +55,11 @@ final class MeilisearchDataCollectorTest extends TestCase
 
         self::assertSame(0, $collector->getCallCount());
         self::assertSame([], $collector->getCalls());
+
+        $collector->collect(new Request(), new Response());
+
+        self::assertSame(0, $collector->getCallCount());
+        self::assertSame([], $collector->getCalls());
     }
 
     public function testItIsNamedAfterTheProfilerPanelItFills(): void

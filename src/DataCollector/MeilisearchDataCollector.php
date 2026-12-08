@@ -43,6 +43,7 @@ final class MeilisearchDataCollector extends DataCollector
     public function reset(): void
     {
         $this->data = [];
+        $this->manager->reset();
     }
 
     public function getName(): string

@@ -8,6 +8,7 @@ use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Contracts\Task;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Records every call that reaches the engine, for the profiler panel.
@@ -16,7 +17,7 @@ use Meilisearch\Contracts\Task;
  *
  * @author Antoine Makdessi <amakdessi@me.com>
  */
-final class TraceableMeilisearchManager implements SearchManagerInterface
+final class TraceableMeilisearchManager implements SearchManagerInterface, ResetInterface
 {
     /**
      * @var list<TracedCall>
@@ -119,6 +120,11 @@ final class TraceableMeilisearchManager implements SearchManagerInterface
     public function getCalls(): array
     {
         return $this->calls;
+    }
+
+    public function reset(): void
+    {
+        $this->calls = [];
     }
 
     /**
