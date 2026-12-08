@@ -86,6 +86,37 @@ final class ConfigurationTest extends KernelTestCase
         self::assertArrayNotHasKey('settings', $processed['indices'][0]);
     }
 
+    public function testCrossFragmentSettingsOverrideReplacesInsteadOfDeepMerging(): void
+    {
+        $processed = (new Processor())->processConfiguration(new Configuration(), [
+            [
+                'indices' => [
+                    'items' => [
+                        'name' => 'items',
+                        'class' => 'App\Entity\Post',
+                        'settings' => [
+                            'pagination' => ['maxTotalHits' => 10],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'indices' => [
+                    'items' => [
+                        'settings' => [
+                            'pagination' => ['_service' => '@App\Pagination'],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        self::assertSame(
+            ['pagination' => ['_service' => '@App\Pagination']],
+            $processed['indices']['items']['settings']
+        );
+    }
+
     /**
      * @return iterable<array{settings: array<mixed>, expectedMessage: string}>
      */

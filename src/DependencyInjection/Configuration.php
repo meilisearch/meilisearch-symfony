@@ -131,6 +131,7 @@ final class Configuration implements ConfigurationInterface
     private static function settingsNode(): ArrayNodeDefinition
     {
         $node = new ArrayNodeDefinition('settings');
+        $node->performNoDeepMerging();
 
         $node
             ->info('Configure indices settings, see: https://www.meilisearch.com/docs/reference/api/settings')
