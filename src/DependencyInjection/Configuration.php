@@ -194,10 +194,42 @@ final class Configuration implements ConfigurationInterface
         self::finalizeStructuredNode($faceting, 'faceting');
 
         $settings->booleanNode('facetSearch')->end();
-        // A filterable attribute is either a name or an attribute-pattern object, so its elements
-        // cannot be typed as scalars.
-        $settings->append(self::listNode('filterableAttributes'));
-        $settings->append(self::listNode('localizedAttributes'));
+        // A filterable attribute is a name or an attribute-pattern object, and a localized attribute
+        // is a locales/patterns object, so neither list can be typed as scalars.
+        $settings->append(self::settingNode(
+            'filterableAttributes',
+            'a list of attribute names or attribute-pattern objects',
+            static function (array $value): bool {
+                if (!array_is_list($value)) {
+                    return false;
+                }
+
+                foreach ($value as $attribute) {
+                    if (!self::isFilterableAttribute($attribute)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+        ));
+        $settings->append(self::settingNode(
+            'localizedAttributes',
+            'a list of objects with "locales" and "attributePatterns"',
+            static function (array $value): bool {
+                if (!array_is_list($value)) {
+                    return false;
+                }
+
+                foreach ($value as $attribute) {
+                    if (!self::isLocalizedAttribute($attribute)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+        ));
         $settings->append(self::scalarListNode('nonSeparatorTokens'));
 
         $pagination = $settings->arrayNode('pagination');
@@ -238,17 +270,17 @@ final class Configuration implements ConfigurationInterface
         ));
 
         $typoTolerance = $settings->arrayNode('typoTolerance');
-        $typoTolerance
+        $typoTolerance->children()->booleanNode('enabled')->end();
+        $minWordSizeForTypos = $typoTolerance->children()->arrayNode('minWordSizeForTypos');
+        $minWordSizeForTypos
             ->children()
-                ->booleanNode('enabled')->end()
-                ->arrayNode('minWordSizeForTypos')
-                    ->children()
-                        ->integerNode('oneTypo')->min(0)->end()
-                        ->integerNode('twoTypos')->min(0)->end()
-                    ->end()
-                ->end()
-                ->booleanNode('disableOnNumbers')->end()
+                ->integerNode('oneTypo')->min(0)->end()
+                ->integerNode('twoTypos')->min(0)->end()
             ->end()
+        ;
+        self::prepareStructuredArray($minWordSizeForTypos, 'minWordSizeForTypos');
+        $typoTolerance->children()->booleanNode('disableOnNumbers')->end();
+        $typoTolerance
             ->append(self::serviceNode())
             ->append(self::scalarListNode('disableOnWords', allowService: false))
             ->append(self::scalarListNode('disableOnAttributes', allowService: false))
@@ -283,14 +315,6 @@ final class Configuration implements ConfigurationInterface
     }
 
     /**
-     * A list whose elements are not scalars, or the `_service` escape.
-     */
-    private static function listNode(string $name): NodeDefinition
-    {
-        return self::settingNode($name, 'a list', array_is_list(...));
-    }
-
-    /**
      * The `_service` escape as a child of a structured setting. `SettingsUpdater` resolves it the
      * same way it resolves one standing alone, and the client types those setters `array`, so a
      * provider's return reaches them unchanged.
@@ -316,6 +340,8 @@ final class Configuration implements ConfigurationInterface
      */
     private static function finalizeStructuredNode(ArrayNodeDefinition $node, string $name): void
     {
+        self::prepareStructuredArray($node, $name);
+
         $node
             ->validate()
                 ->always(static fn (array $value): array => self::withoutNulls($value))
@@ -325,6 +351,93 @@ final class Configuration implements ConfigurationInterface
                 ->thenInvalid(\sprintf('The "%s" setting referencing a SettingsProvider holds "_service" alone. Got: %%s', $name))
             ->end()
         ;
+    }
+
+    /**
+     * An array node treats `true` as `[]` and a boolean child treats `null` as `true`, both before
+     * finalize(). Refuse the boolean here, and drop null children here, so neither reaches that
+     * conversion. An explicit `[]`, `false`, or `0` is a value and stays.
+     */
+    private static function prepareStructuredArray(ArrayNodeDefinition $node, string $name): void
+    {
+        $node->beforeNormalization()->always(static function (mixed $value) use ($name): mixed {
+            if (\is_bool($value)) {
+                throw new InvalidConfigurationException(\sprintf('The "%s" setting must be an array. Got: %s.', $name, $value ? 'true' : 'false'));
+            }
+
+            return \is_array($value) ? self::withoutNulls($value) : $value;
+        });
+    }
+
+    /**
+     * A filterable attribute is a name, or a pattern object as meilisearch-php types it.
+     */
+    private static function isFilterableAttribute(mixed $value): bool
+    {
+        if (\is_string($value)) {
+            return true;
+        }
+
+        if (!\is_array($value) || [] !== array_diff(array_keys($value), ['attributePatterns', 'features']) || !self::isListOfStrings($value['attributePatterns'] ?? null)) {
+            return false;
+        }
+
+        if (!\array_key_exists('features', $value)) {
+            return true;
+        }
+
+        $features = $value['features'];
+        if (!\is_array($features) || [] !== array_diff(array_keys($features), ['facetSearch', 'filter']) || !\is_bool($features['facetSearch'] ?? null)) {
+            return false;
+        }
+
+        $filter = $features['filter'] ?? null;
+
+        return \is_array($filter)
+            && [] === array_diff(array_keys($filter), ['equality', 'comparison'])
+            && \is_bool($filter['equality'] ?? null)
+            && \is_bool($filter['comparison'] ?? null);
+    }
+
+    /**
+     * A localized attribute pairs locales with the attribute patterns they apply to.
+     */
+    private static function isLocalizedAttribute(mixed $value): bool
+    {
+        if (!\is_array($value) || [] !== array_diff(array_keys($value), ['locales', 'attributePatterns']) || !self::isListOfStrings($value['attributePatterns'] ?? null)) {
+            return false;
+        }
+
+        $locales = $value['locales'] ?? null;
+        if (!\is_array($locales) || !array_is_list($locales)) {
+            return false;
+        }
+
+        foreach ($locales as $locale) {
+            if (!\is_string($locale) || '' === $locale) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @phpstan-assert-if-true list<string> $value
+     */
+    private static function isListOfStrings(mixed $value): bool
+    {
+        if (!\is_array($value) || !array_is_list($value)) {
+            return false;
+        }
+
+        foreach ($value as $item) {
+            if (!\is_string($item)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

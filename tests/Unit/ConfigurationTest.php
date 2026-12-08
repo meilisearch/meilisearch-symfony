@@ -216,7 +216,7 @@ final class ConfigurationTest extends KernelTestCase
         ];
         yield 'a boolean _service on a list setting is rejected' => [
             'settings' => ['filterableAttributes' => ['_service' => true]],
-            'expectedMessage' => 'The "filterableAttributes" setting must be a list, or hold a single "_service" key',
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list of attribute names or attribute-pattern objects, or hold a single "_service" key',
         ];
         yield 'an integer _service on a map setting is rejected' => [
             'settings' => ['synonyms' => ['_service' => 123]],
@@ -229,6 +229,38 @@ final class ConfigurationTest extends KernelTestCase
         yield 'an empty string _service on a map setting is rejected' => [
             'settings' => ['synonyms' => ['_service' => '']],
             'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms, or hold a single "_service" key',
+        ];
+        yield 'a boolean where faceting expects an array' => [
+            'settings' => ['faceting' => true],
+            'expectedMessage' => 'The "faceting" setting must be an array. Got: true.',
+        ];
+        yield 'a boolean where pagination expects an array' => [
+            'settings' => ['pagination' => true],
+            'expectedMessage' => 'The "pagination" setting must be an array. Got: true.',
+        ];
+        yield 'a boolean where typo tolerance expects an array' => [
+            'settings' => ['typoTolerance' => false],
+            'expectedMessage' => 'The "typoTolerance" setting must be an array. Got: false.',
+        ];
+        yield 'a boolean where the typo word size expects an array' => [
+            'settings' => ['typoTolerance' => ['minWordSizeForTypos' => true]],
+            'expectedMessage' => 'The "minWordSizeForTypos" setting must be an array. Got: true.',
+        ];
+        yield 'a filterable attribute given a number' => [
+            'settings' => ['filterableAttributes' => [42]],
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list of attribute names or attribute-pattern objects',
+        ];
+        yield 'a filterable pattern missing its patterns' => [
+            'settings' => ['filterableAttributes' => [['features' => ['facetSearch' => true, 'filter' => ['equality' => true, 'comparison' => false]]]]],
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list of attribute names or attribute-pattern objects',
+        ];
+        yield 'a localized attribute given a bare name' => [
+            'settings' => ['localizedAttributes' => ['title']],
+            'expectedMessage' => 'The "localizedAttributes" setting must be a list of objects with "locales" and "attributePatterns"',
+        ];
+        yield 'a localized attribute given an empty locale' => [
+            'settings' => ['localizedAttributes' => [['locales' => [''], 'attributePatterns' => ['title']]]],
+            'expectedMessage' => 'The "localizedAttributes" setting must be a list of objects with "locales" and "attributePatterns"',
         ];
     }
 
@@ -265,9 +297,21 @@ final class ConfigurationTest extends KernelTestCase
             'settings' => ['faceting' => ['maxValuesPerFacet' => 10]],
             'expected' => ['faceting' => ['maxValuesPerFacet' => 10]],
         ];
-        yield 'a filterable attribute may be a pattern object' => [
-            'settings' => ['filterableAttributes' => [['attributePatterns' => ['genre']]]],
-            'expected' => ['filterableAttributes' => [['attributePatterns' => ['genre']]]],
+        yield 'a filterable attribute may be a name or a pattern object' => [
+            'settings' => ['filterableAttributes' => ['genre', ['attributePatterns' => ['genre*'], 'features' => ['facetSearch' => false, 'filter' => ['equality' => true, 'comparison' => false]]]]],
+            'expected' => ['filterableAttributes' => ['genre', ['attributePatterns' => ['genre*'], 'features' => ['facetSearch' => false, 'filter' => ['equality' => true, 'comparison' => false]]]]],
+        ];
+        yield 'a localized attribute pairs locales with patterns' => [
+            'settings' => ['localizedAttributes' => [['locales' => ['jpn'], 'attributePatterns' => ['*_ja']]]],
+            'expected' => ['localizedAttributes' => [['locales' => ['jpn'], 'attributePatterns' => ['*_ja']]]],
+        ];
+        yield 'an explicit empty structured setting is kept' => [
+            'settings' => ['pagination' => []],
+            'expected' => ['pagination' => []],
+        ];
+        yield 'a null child is omitted and false and zero are kept' => [
+            'settings' => ['typoTolerance' => ['enabled' => false, 'disableOnNumbers' => null, 'minWordSizeForTypos' => ['oneTypo' => 0, 'twoTypos' => null]]],
+            'expected' => ['typoTolerance' => ['enabled' => false, 'minWordSizeForTypos' => ['oneTypo' => 0]]],
         ];
         yield 'typo tolerance nests without leaking the keys left out' => [
             'settings' => ['typoTolerance' => ['enabled' => true, 'minWordSizeForTypos' => ['oneTypo' => 5]]],
