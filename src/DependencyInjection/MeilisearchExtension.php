@@ -43,8 +43,11 @@ final class MeilisearchExtension extends Extension
 
         foreach ($config['indices'] as $index => $indice) {
             $config['indices'][$index]['prefixed_name'] = $config['prefix'].$indice['name'];
-            $config['indices'][$index]['settings'] = $this->findReferences($config['indices'][$index]['settings']);
+            $config['indices'][$index]['settings'] = $this->findReferences($indice['settings'] ?? []);
+            $config['indices'][$index]['class_scoping_attribute'] = $this->resolveClassScoping($config, $index);
         }
+
+        $this->shareClassScopingFilterability($config);
 
         $doctrineEnabled = \array_key_exists('DoctrineBundle', $container->getParameter('kernel.bundles'));
         $messengerEnabled = $config['messenger']['enabled'];
@@ -136,6 +139,65 @@ final class MeilisearchExtension extends Extension
                 $attributes = $handler->getTag('messenger.message_handler')[0];
                 $handler->clearTag('messenger.message_handler');
                 $handler->addTag('messenger.message_handler', $attributes + ['bus' => $bus]);
+            }
+        }
+    }
+
+    /**
+     * Resolve whether an index is class scoped.
+     *
+     * @param array<mixed> $config
+     * @param array-key    $index
+     *
+     * @return non-empty-string|null the attribute holding the hierarchy, or null when the index
+     *                               is not scoped
+     */
+    private function resolveClassScoping(array $config, string|int $index): ?string
+    {
+        if (true !== ($config['indices'][$index]['class_scoping'] ?? $config['class_scoping']['enabled'])) {
+            return null;
+        }
+
+        return $config['class_scoping']['attribute'];
+    }
+
+    /**
+     * Make the scoping attribute filterable on every configuration of a scoped index.
+     *
+     * The engine refuses a filter on an attribute an index has not been told about, so the
+     * attribute has to reach the settings whichever configuration of that index sends them -
+     * SettingsUpdater reads the first one declaring the name, which may be an unscoped one with
+     * no settings at all. Filterable is not scoped: a configuration that opted out still writes
+     * its documents without the attribute, and its own searches stay unfiltered.
+     *
+     * @param array<mixed> $config
+     */
+    private function shareClassScopingFilterability(array &$config): void
+    {
+        $scoped = [];
+
+        foreach ($config['indices'] as $indice) {
+            if (null !== $indice['class_scoping_attribute']) {
+                $scoped[$indice['prefixed_name']][] = $indice['class_scoping_attribute'];
+            }
+        }
+
+        foreach ($config['indices'] as $index => $indice) {
+            foreach ($scoped[$indice['prefixed_name']] ?? [] as $attribute) {
+                $filterable = $config['indices'][$index]['settings']['filterableAttributes'] ?? [];
+
+                // A list a service provides is a Reference until the container is built, so the
+                // attribute cannot join it here: appending beside the reference would be thrown
+                // away with the rest of it. SettingsUpdater merges it once the service answers.
+                if (isset($filterable['_service'])) {
+                    continue;
+                }
+
+                if (!\in_array($attribute, $filterable, true)) {
+                    $filterable[] = $attribute;
+                }
+
+                $config['indices'][$index]['settings']['filterableAttributes'] = $filterable;
             }
         }
     }

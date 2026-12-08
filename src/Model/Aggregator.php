@@ -44,6 +44,14 @@ abstract class Aggregator implements NormalizableInterface
     }
 
     /**
+     * The object this aggregator wraps.
+     */
+    public function getEntity(): object
+    {
+        return $this->entity;
+    }
+
+    /**
      * Returns the entities class names that should be aggregated.
      *
      * @return string[]

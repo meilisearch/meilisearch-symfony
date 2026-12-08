@@ -8,12 +8,8 @@ use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\SearchableObject;
 use Meilisearch\Client;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -116,31 +112,30 @@ final class EngineTest extends TestCase
 
     private function createEngine(): Engine
     {
-        $httpClient = $this->createMock(ClientInterface::class);
-        $httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request): Response {
-            $path = $request->getUri()->getPath();
-            $body = (string) $request->getBody();
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $path = (string) parse_url($url, \PHP_URL_PATH);
+            $body = $options['body'];
 
-            $this->sentRequests[] = $request->getMethod().' '.$path;
+            $this->sentRequests[] = $method.' '.$path;
 
             if ('' !== $body) {
                 $this->sentBodies[] = json_decode($body, true, 512, \JSON_THROW_ON_ERROR);
             }
 
             if (str_contains($path, '/documents')) {
-                return new Response(202, ['Content-Type' => 'application/json'], json_encode([
+                return new MockResponse(json_encode([
                     'taskUid' => 1,
                     'status' => 'enqueued',
                     'type' => 'documentDeletion',
                     'enqueuedAt' => '2026-01-01T00:00:00Z',
-                ], \JSON_THROW_ON_ERROR));
+                ], \JSON_THROW_ON_ERROR), ['http_code' => 202] + ['response_headers' => ['content-type' => 'application/json']]);
             }
 
             // The engine answers a paged request with the exhaustive total and a request carrying
             // a limit with an estimate, never with both.
             $paged = \is_array($parameters = json_decode($body, true)) && isset($parameters['hitsPerPage']);
 
-            return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+            return new MockResponse(json_encode([
                 'hits' => [['id' => 1]],
                 'query' => 'query',
                 'processingTimeMs' => 1,
@@ -153,11 +148,9 @@ final class EngineTest extends TestCase
                 'limit' => 20,
                 'offset' => 0,
                 'estimatedTotalHits' => 1,
-            ]), \JSON_THROW_ON_ERROR));
+            ]), \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
         });
 
-        $factory = new Psr17Factory();
-
-        return new Engine(new Client('http://meilisearch.test', 'masterKey', $httpClient, $factory, [], $factory));
+        return new Engine(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient)));
     }
 }

@@ -39,10 +39,23 @@ final class SettingsUpdater
      */
     public function update(string $indice, ?int $responseTimeout = null, ?string $prefixedName = null): void
     {
-        $index = (new Collection($this->configuration->get('indices')))->firstWhere('prefixed_name', $indice);
+        $indices = new Collection($this->configuration->get('indices'));
+        $index = $indices->firstWhere('prefixed_name', $indice);
 
         if (!\is_array($index)) {
             throw new InvalidIndiceException($indice);
+        }
+
+        // The engine refuses a filter on an attribute the index has not been told about, so a
+        // class scoped index has to be told - and the list may come from a service, which only
+        // answers here. Every configuration of the index is asked, because the one carrying the
+        // settings is not necessarily the one that is scoped.
+        $scoping = [];
+
+        foreach ($indices as $other) {
+            if ($other['prefixed_name'] === $indice && null !== ($other['class_scoping_attribute'] ?? null)) {
+                $scoping[] = $other['class_scoping_attribute'];
+            }
         }
 
         if (!\is_array($index['settings'] ?? null) || [] === $index['settings']) {
@@ -62,8 +75,14 @@ final class SettingsUpdater
 
             if (isset($value['_service']) && $value['_service'] instanceof SettingsProvider) {
                 $value = $value['_service']();
-            } elseif (('distinctAttribute' === $variable || 'proximityPrecision' === $variable || 'searchCutoffMs' === $variable) && \is_array($value)) {
-                $value = $value[0] ?? null;
+            }
+
+            if ('filterableAttributes' === $variable && [] !== $scoping && \is_array($value)) {
+                foreach ($scoping as $attribute) {
+                    if (!\in_array($attribute, $value, true)) {
+                        $value[] = $attribute;
+                    }
+                }
             }
 
             // Update

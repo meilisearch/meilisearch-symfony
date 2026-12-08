@@ -6,6 +6,7 @@ namespace Meilisearch\Bundle;
 
 use Meilisearch\Bundle\Contracts\SearchQuery;
 use Meilisearch\Bundle\Exception\NotSearchableException;
+use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Task;
@@ -101,7 +102,7 @@ interface SearchManagerInterface
      * @param class-string<T> $className
      * @param array<mixed>    $searchParams
      *
-     * @return SearchResults<T>
+     * @return ($className is class-string<Aggregator> ? SearchResults<object> : SearchResults<T>)
      *
      * @throws NotSearchableException
      * @throws ExceptionInterface

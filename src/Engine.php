@@ -151,6 +151,19 @@ final class Engine
     }
 
     /**
+     * Remove the documents of an index matching a filter.
+     *
+     * @param non-empty-string    $indexUid
+     * @param string|array<mixed> $filter
+     *
+     * @throws ApiException
+     */
+    public function deleteDocumentsByFilter(string $indexUid, string|array $filter): Task
+    {
+        return $this->wrapTask($this->client->index($indexUid)->deleteDocuments(['filter' => $filter]));
+    }
+
+    /**
      * Clear the records of an index.
      * This method enables you to delete an index’s contents (records).
      * Will fail if the index does not exist.
