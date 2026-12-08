@@ -26,19 +26,7 @@ abstract class IndexCommand extends Command
     protected function getEntitiesFromArgs(InputInterface $input, OutputInterface $output): Collection
     {
         $indices = new Collection($this->searchManager->getConfiguration()->get('indices'));
-        $indexNames = new Collection();
-
-        if ($indexList = $input->getOption('indices')) {
-            $list = explode(',', $indexList);
-            $indexNames = (new Collection($list))->transform(function (string $item): string {
-                // Check if the given index name already contains the prefix
-                if (!str_contains($item, $this->prefix)) {
-                    return $this->prefix.$item;
-                }
-
-                return $item;
-            });
-        }
+        $indexNames = new Collection($this->requestedIndexNames($input));
 
         if (0 === \count($indexNames) && 0 === \count($indices)) {
             $output->writeln(
@@ -53,5 +41,28 @@ abstract class IndexCommand extends Command
         }
 
         return $indices;
+    }
+
+    /**
+     * The names given to --indices, each carrying the configured prefix.
+     *
+     * @return list<string>
+     */
+    protected function requestedIndexNames(InputInterface $input): array
+    {
+        $indexList = $input->getOption('indices');
+
+        if (!\is_string($indexList) || '' === $indexList) {
+            return [];
+        }
+
+        return array_map(function (string $item): string {
+            // Check if the given index name already contains the prefix
+            if (!str_contains($item, $this->prefix)) {
+                return $this->prefix.$item;
+            }
+
+            return $item;
+        }, explode(',', $indexList));
     }
 }

@@ -7,6 +7,7 @@ use Meilisearch\Bundle\Command\MeilisearchCompactCommand;
 use Meilisearch\Bundle\Command\MeilisearchCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchDeleteCommand;
 use Meilisearch\Bundle\Command\MeilisearchImportCommand;
+use Meilisearch\Bundle\Command\MeilisearchResetSettingsCommand;
 use Meilisearch\Bundle\Command\MeilisearchStatsCommand;
 use Meilisearch\Bundle\Command\MeilisearchUpdateSettingsCommand;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistry;
@@ -120,6 +121,13 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.data_provider.registry'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:import|meili:import', 'description' => 'Import given entity into search engine']);
+
+    $services->set(MeilisearchResetSettingsCommand::class)
+        ->args([
+            service('meilisearch.manager'),
+            service('meilisearch.client'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:reset-settings|meili:reset-settings', 'description' => 'Reset settings of the indexes']);
 
     $services->set(MeilisearchStatsCommand::class)
         ->args([
