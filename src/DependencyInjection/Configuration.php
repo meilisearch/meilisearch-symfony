@@ -187,6 +187,7 @@ final class Configuration implements ConfigurationInterface
 
                     return true;
                 },
+                allowService: false,
             ))
         ;
         self::finalizeStructuredNode($faceting, 'faceting');
@@ -248,8 +249,8 @@ final class Configuration implements ConfigurationInterface
                 ->booleanNode('disableOnNumbers')->end()
             ->end()
             ->append(self::serviceNode())
-            ->append(self::scalarListNode('disableOnWords'))
-            ->append(self::scalarListNode('disableOnAttributes'))
+            ->append(self::scalarListNode('disableOnWords', allowService: false))
+            ->append(self::scalarListNode('disableOnAttributes', allowService: false))
         ;
         self::finalizeStructuredNode($typoTolerance, 'typoTolerance');
 
@@ -261,9 +262,9 @@ final class Configuration implements ConfigurationInterface
     }
 
     /**
-     * A list of scalars, or the `_service` escape.
+     * A list of strings, optionally allowing the `_service` escape.
      */
-    private static function scalarListNode(string $name): NodeDefinition
+    private static function scalarListNode(string $name, bool $allowService = true): NodeDefinition
     {
         return self::settingNode($name, 'a list of strings', static function (array $value): bool {
             if (!array_is_list($value)) {
@@ -277,7 +278,7 @@ final class Configuration implements ConfigurationInterface
             }
 
             return true;
-        });
+        }, $allowService);
     }
 
     /**
@@ -296,7 +297,14 @@ final class Configuration implements ConfigurationInterface
     private static function serviceNode(): NodeDefinition
     {
         $node = new ScalarNodeDefinition('_service');
-        $node->info('A SettingsProvider service providing this whole setting.')->cannotBeEmpty();
+        $node
+            ->info('A SettingsProvider service providing this whole setting.')
+            ->cannotBeEmpty()
+            ->validate()
+                ->ifTrue(static fn (mixed $value): bool => !\is_string($value))
+                ->thenInvalid('The "_service" setting must be a non-empty string referencing a SettingsProvider. Got: %s')
+            ->end()
+        ;
 
         return $node;
     }
@@ -325,22 +333,30 @@ final class Configuration implements ConfigurationInterface
      *
      * @param \Closure(array<mixed>): bool $isValidValue
      */
-    private static function settingNode(string $name, string $shape, \Closure $isValidValue): NodeDefinition
+    private static function settingNode(string $name, string $shape, \Closure $isValidValue, bool $allowService = true): NodeDefinition
     {
         $node = new VariableNodeDefinition($name);
+
+        $message = $allowService
+            ? \sprintf('The "%s" setting must be %s, or hold a single "_service" key referencing a SettingsProvider. Got: %%s', $name, $shape)
+            : \sprintf('The "%s" setting must be %s. Got: %%s', $name, $shape);
 
         $node
             ->defaultNull()
             ->validate()
-                ->ifTrue(static function (mixed $value) use ($isValidValue): bool {
+                ->ifTrue(static function (mixed $value) use ($isValidValue, $allowService): bool {
                     // A setting left out arrives as the null default, which is not a value to check.
                     if (!\is_array($value)) {
                         return null !== $value;
                     }
 
-                    return !self::isServiceReference($value) && !$isValidValue($value);
+                    if ($allowService && self::isServiceReference($value)) {
+                        return false;
+                    }
+
+                    return !$isValidValue($value);
                 })
-                ->thenInvalid(\sprintf('The "%s" setting must be %s, or hold a single "_service" key referencing a SettingsProvider. Got: %%s', $name, $shape))
+                ->thenInvalid($message)
             ->end()
         ;
 
@@ -355,7 +371,7 @@ final class Configuration implements ConfigurationInterface
      */
     private static function isServiceReference(array $value): bool
     {
-        return ['_service'] === array_keys($value) && \is_string($value['_service']);
+        return ['_service'] === array_keys($value) && \is_string($value['_service']) && '' !== $value['_service'];
     }
 
     /**

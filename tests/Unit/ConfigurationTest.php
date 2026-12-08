@@ -143,6 +143,62 @@ final class ConfigurationTest extends KernelTestCase
             'settings' => ['faceting' => ['_service' => '@App\\Faceting', 'maxValuesPerFacet' => 10]],
             'expectedMessage' => 'The "faceting" setting referencing a SettingsProvider holds "_service" alone',
         ];
+        yield 'a nested _service on faceting.sortFacetValuesBy is rejected without advertising _service' => [
+            'settings' => ['faceting' => ['sortFacetValuesBy' => ['_service' => '@App\\SortFacetValuesBy']]],
+            'expectedMessage' => 'The "sortFacetValuesBy" setting must be a map of each facet to "alpha", "count" or "sampledCount". Got:',
+        ];
+        yield 'a nested _service on typoTolerance.disableOnWords is rejected without advertising _service' => [
+            'settings' => ['typoTolerance' => ['disableOnWords' => ['_service' => '@App\\DisableOnWords']]],
+            'expectedMessage' => 'The "disableOnWords" setting must be a list of strings. Got:',
+        ];
+        yield 'a nested _service on typoTolerance.disableOnAttributes is rejected without advertising _service' => [
+            'settings' => ['typoTolerance' => ['disableOnAttributes' => ['_service' => '@App\\DisableOnAttributes']]],
+            'expectedMessage' => 'The "disableOnAttributes" setting must be a list of strings. Got:',
+        ];
+        yield 'an integer _service on faceting is rejected' => [
+            'settings' => ['faceting' => ['_service' => 123]],
+            'expectedMessage' => 'The "_service" setting must be a non-empty string referencing a SettingsProvider',
+        ];
+        yield 'a boolean _service on pagination is rejected' => [
+            'settings' => ['pagination' => ['_service' => true]],
+            'expectedMessage' => 'The "_service" setting must be a non-empty string referencing a SettingsProvider',
+        ];
+        yield 'an integer _service on typoTolerance is rejected' => [
+            'settings' => ['typoTolerance' => ['_service' => 123]],
+            'expectedMessage' => 'The "_service" setting must be a non-empty string referencing a SettingsProvider',
+        ];
+        yield 'an empty string _service on faceting is rejected' => [
+            'settings' => ['faceting' => ['_service' => '']],
+            'expectedMessage' => 'cannot contain an empty value',
+        ];
+        yield 'an empty string _service on pagination is rejected' => [
+            'settings' => ['pagination' => ['_service' => '']],
+            'expectedMessage' => 'cannot contain an empty value',
+        ];
+        yield 'an empty string _service on typoTolerance is rejected' => [
+            'settings' => ['typoTolerance' => ['_service' => '']],
+            'expectedMessage' => 'cannot contain an empty value',
+        ];
+        yield 'an integer _service on a list setting is rejected' => [
+            'settings' => ['stopWords' => ['_service' => 123]],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'a boolean _service on a list setting is rejected' => [
+            'settings' => ['filterableAttributes' => ['_service' => true]],
+            'expectedMessage' => 'The "filterableAttributes" setting must be a list, or hold a single "_service" key',
+        ];
+        yield 'an integer _service on a map setting is rejected' => [
+            'settings' => ['synonyms' => ['_service' => 123]],
+            'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms, or hold a single "_service" key',
+        ];
+        yield 'an empty string _service on a list setting is rejected' => [
+            'settings' => ['stopWords' => ['_service' => '']],
+            'expectedMessage' => 'The "stopWords" setting must be a list of strings, or hold a single "_service" key',
+        ];
+        yield 'an empty string _service on a map setting is rejected' => [
+            'settings' => ['synonyms' => ['_service' => '']],
+            'expectedMessage' => 'The "synonyms" setting must be a map of each word to a list of synonyms, or hold a single "_service" key',
+        ];
     }
 
     /**
