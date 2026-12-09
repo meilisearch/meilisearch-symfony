@@ -267,6 +267,26 @@ final class Engine
         return $this->http()->get('/stats');
     }
 
+    /**
+     * Create a dump of the whole instance.
+     *
+     * @throws ApiException
+     */
+    public function createDump(): Task
+    {
+        return $this->wrapTask($this->client->createDump());
+    }
+
+    /**
+     * Create a snapshot of the whole instance.
+     *
+     * @throws ApiException
+     */
+    public function createSnapshot(): Task
+    {
+        return $this->wrapTask($this->client->createSnapshot());
+    }
+
     private function normalizeId(\Stringable|string|int $id): string|int
     {
         if (\is_object($id)) {

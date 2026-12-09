@@ -6,8 +6,10 @@ use Meilisearch\Bundle\Command\MeilisearchClearCommand;
 use Meilisearch\Bundle\Command\MeilisearchCompactCommand;
 use Meilisearch\Bundle\Command\MeilisearchCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchDeleteCommand;
+use Meilisearch\Bundle\Command\MeilisearchDumpCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchImportCommand;
 use Meilisearch\Bundle\Command\MeilisearchResetSettingsCommand;
+use Meilisearch\Bundle\Command\MeilisearchSnapshotCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchStatsCommand;
 use Meilisearch\Bundle\Command\MeilisearchUpdateSettingsCommand;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistry;
@@ -121,6 +123,14 @@ return static function (ContainerConfigurator $container) {
     $services->set(MeilisearchDeleteCommand::class)
         ->args([service('meilisearch.manager')])
         ->tag('console.command', ['command' => 'meilisearch:delete|meili:delete', 'description' => 'Delete the indexes']);
+
+    $services->set(MeilisearchDumpCreateCommand::class)
+        ->args([service('meilisearch.engine')])
+        ->tag('console.command', ['command' => 'meilisearch:dump:create|meili:dump:create', 'description' => 'Create a dump of the Meilisearch instance']);
+
+    $services->set(MeilisearchSnapshotCreateCommand::class)
+        ->args([service('meilisearch.engine')])
+        ->tag('console.command', ['command' => 'meilisearch:snapshot:create|meili:snapshot:create', 'description' => 'Create a snapshot of the Meilisearch instance']);
 
     $services->set(MeilisearchImportCommand::class)
         ->args([
