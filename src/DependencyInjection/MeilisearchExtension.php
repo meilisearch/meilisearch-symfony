@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\DependencyInjection;
 
+use Meilisearch\Bundle\Command\MeilisearchHealthCommand;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\MeilisearchBundle;
@@ -85,6 +86,9 @@ final class MeilisearchExtension extends Extension
             ->replaceArgument(1, $config['api_key'])
             ->replaceArgument(2, new Reference($config['http_client'], ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
             ->replaceArgument(4, [MeilisearchBundle::qualifiedVersion()]);
+
+        $container->findDefinition(MeilisearchHealthCommand::class)
+            ->replaceArgument(1, $config['url']);
 
         $container->findDefinition('meilisearch.service')
             ->replaceArgument(0, new Reference($config['serializer']))
