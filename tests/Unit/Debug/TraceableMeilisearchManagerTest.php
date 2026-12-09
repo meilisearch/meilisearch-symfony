@@ -230,4 +230,31 @@ final class TraceableMeilisearchManagerTest extends TestCase
             'enqueuedAt' => '2026-01-01T00:00:00Z',
         ]);
     }
+
+    public function testItRecordsARemoveByCallAndPassesTheFilterThrough(): void
+    {
+        $task = Task::fromArray([
+            'taskUid' => 1,
+            'status' => 'enqueued',
+            'type' => 'documentDeletion',
+            'enqueuedAt' => '2026-12-10T00:00:00Z',
+        ]);
+
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->expects(self::once())
+            ->method('removeBy')
+            ->with(Movie::class, ['genre = horror', ['year = 1982', 'year = 2010']])
+            ->willReturn($task);
+
+        $manager = new TraceableMeilisearchManager($inner);
+        $manager->removeBy(Movie::class, ['genre = horror', ['year = 1982', 'year = 2010']]);
+
+        $calls = $manager->getCalls();
+
+        self::assertCount(1, $calls);
+        self::assertSame('removeBy', $calls[0]['method']);
+        self::assertSame(['movies'], $calls[0]['indexes']);
+    }
 }
