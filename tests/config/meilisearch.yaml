@@ -69,3 +69,5 @@ services:
   Meilisearch\Bundle\Tests\Integration\Fixtures\:
     resource: '../Integration/Fixtures/'
     autowire: true
+  Meilisearch\Bundle\Tests\Integration\Fixtures\SettingsUpdatedListener:
+    tags: ['kernel.event_listener']
