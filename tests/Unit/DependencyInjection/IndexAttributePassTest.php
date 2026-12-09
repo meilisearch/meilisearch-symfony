@@ -1,0 +1,298 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Meilisearch\Bundle\Tests\Unit\DependencyInjection;
+
+use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Meilisearch\Bundle\DependencyInjection\Compiler\IndexAttributePass;
+use Meilisearch\Bundle\Tests\Entity\Attribute\Book;
+use Meilisearch\Bundle\Tests\Entity\Attribute\Journal;
+use Meilisearch\Bundle\Tests\Entity\Attribute\Leaflet;
+use Meilisearch\Bundle\Tests\Entity\Attribute\Magazine;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Config\Resource\DirectoryResource;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
+
+/**
+ * Both routes the pass collects through: the resource tags a container offers them on, and the
+ * configured paths, which are what a container without them has.
+ */
+final class IndexAttributePassTest extends TestCase
+{
+    public function testAClassFoundThroughTheConfiguredPathsBecomesAnIndex(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+
+        self::assertSame(['book', 'journals', 'periodicals'], array_column($config['indices'], 'name'));
+        self::assertSame([Book::class, Journal::class, Magazine::class], array_column($config['indices'], 'class'), 'sorted, so a filesystem order cannot decide which declaration wins');
+    }
+
+    public function testTheNameDefaultsToTheShortClassNameAndTheAttributeOverridesIt(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+        $byClass = array_combine(array_column($config['indices'], 'class'), $config['indices']);
+
+        self::assertSame('book', $byClass[Book::class]['name'], 'defaulted from the short class name');
+        self::assertSame('periodicals', $byClass[Magazine::class]['name'], 'the attribute names it');
+        self::assertSame('uuid', $byClass[Magazine::class]['primary_key']);
+        self::assertSame('isPublished', $byClass[Magazine::class]['index_if']);
+        self::assertSame(['stopWords' => ['the']], $byClass[Book::class]['settings']);
+    }
+
+    public function testAClassWithoutTheAttributeIsNotAnIndex(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+
+        self::assertNotContains(Leaflet::class, array_column($config['indices'], 'class'));
+    }
+
+    public function testThePrefixReachesTheEntryTheAttributeDeclares(): void
+    {
+        $config = $this->process($this->container(), [
+            'prefix' => 'app_',
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+        ]);
+
+        self::assertSame(['app_book', 'app_journals', 'app_periodicals'], array_column($config['indices'], 'prefixed_name'));
+    }
+
+    public function testTheAttributeReplacesTheSettingsOfTheYamlEntryForTheSameIndex(): void
+    {
+        $config = $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+            'indices' => [[
+                'name' => 'book',
+                'class' => Book::class,
+                'primary_key' => 'objectID',
+                'index_if' => 'isPublic',
+                'settings' => ['stopWords' => ['a'], 'searchableAttributes' => ['title']],
+            ]],
+        ]);
+
+        $book = $config['indices'][0];
+
+        self::assertSame(Book::class, $book['class'], 'the YAML entry is overridden, not duplicated');
+        self::assertCount(3, $config['indices'], 'and the other attribute classes are appended beside it');
+        self::assertSame(['stopWords' => ['the']], $book['settings'], 'settings are replaced WHOLE, not merged per key');
+        self::assertSame('isPublic', $book['index_if'], 'a value the attribute does not carry is left alone');
+    }
+
+    public function testAClassTaggedAsAResourceBecomesAnIndexWithoutAnyPathConfigured(): void
+    {
+        $container = $this->container();
+
+        // The guard is what the pass itself does; where the API exists it is always true. @phpstan-ignore-next-line
+        if (!method_exists($container, 'findTaggedResourceIds')) {
+            self::markTestSkipped('This symfony/dependency-injection has no resource tags.');
+        }
+
+        $definition = new Definition(Book::class);
+        $definition->addResourceTag(IndexAttributePass::TAG);
+        $container->setDefinition(Book::class, $definition);
+
+        $config = $this->process($container, []);
+
+        self::assertSame(['book'], array_column($config['indices'], 'name'));
+        self::assertSame(['stopWords' => ['the']], $config['indices'][0]['settings']);
+    }
+
+    /**
+     * Without this a class added to a scanned directory would not reach the index list until
+     * something else happened to rebuild the container.
+     */
+    public function testAScannedDirectoryIsTrackedSoANewClassRebuildsTheContainer(): void
+    {
+        $container = $this->container();
+        $container->setParameter('kernel.debug', true);
+
+        $this->process($container, ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+
+        $tracked = array_filter(
+            $container->getResources(),
+            // `__toString()` is a hash, not the path - `getResource()` is what names the directory.
+            static fn (object $resource): bool => $resource instanceof DirectoryResource
+                && realpath($resource->getResource()) === realpath(__DIR__.'/../../Entity/Attribute'),
+        );
+
+        self::assertCount(1, $tracked, 'the scanned directory is a container resource');
+    }
+
+    public function testAClassNamedInAnAttributeAboveTheDeclarationIsNotMistakenForIt(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+
+        self::assertContains(Journal::class, array_column($config['indices'], 'class'), '`Post::class` in an attribute emits its own T_CLASS token');
+        self::assertNotContains('Meilisearch\Bundle\Attribute\Index', array_column($config['indices'], 'class'));
+    }
+
+    public function testSerializerGroupsTheAttributeOmitsLeaveTheYamlEntryAlone(): void
+    {
+        $config = $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+            'indices' => [[
+                'name' => 'book',
+                'class' => Book::class,
+                'serializer_groups' => ['public'],
+                'enable_serializer_groups' => true,
+                'settings' => [],
+            ]],
+        ]);
+
+        $book = $config['indices'][0];
+
+        self::assertSame(['public'], $book['serializer_groups'], 'a settings-only attribute must not reset them');
+        self::assertTrue($book['enable_serializer_groups']);
+    }
+
+    public function testNamingSerializerGroupsIsWhatTurnsThemOn(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+        $byClass = array_combine(array_column($config['indices'], 'class'), $config['indices']);
+
+        self::assertSame(['searchable'], $byClass[Book::class]['serializer_groups'], 'the default, since Book names none');
+        self::assertFalse($byClass[Book::class]['enable_serializer_groups']);
+    }
+
+    public function testANullSettingIsDroppedTheWayTheConfigTreeDropsIt(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+        $byClass = array_combine(array_column($config['indices'], 'class'), $config['indices']);
+
+        self::assertSame(['stopWords' => ['the']], $byClass[Book::class]['settings'], 'no null survives to reach update*(null)');
+    }
+
+    public function testNothingIsTouchedWhenNoClassDeclaresAnIndex(): void
+    {
+        $config = $this->process($this->container(), [
+            'indices' => [['name' => 'posts', 'class' => 'App\Post', 'settings' => []]],
+        ]);
+
+        self::assertSame(['posts'], array_column($config['indices'], 'name'));
+    }
+
+    public function testAnExcludedEntityDefinitionDoesNotBringTheContainerDown(): void
+    {
+        $container = $this->container();
+
+        // The guard is what the pass itself does; where the API exists it is always true. @phpstan-ignore-next-line
+        if (!method_exists($container, 'findTaggedResourceIds')) {
+            self::markTestSkipped('This symfony/dependency-injection has no resource tags.');
+        }
+
+        // What an excluded entity really looks like: an abstract definition of a concrete class.
+        $definition = new Definition(Book::class);
+        $definition->setAbstract(true);
+        $definition->addTag('container.excluded');
+        $definition->addTag(IndexAttributePass::TAG);
+        $container->setDefinition('excluded.book', $definition);
+
+        $config = $this->process($container, []);
+
+        self::assertSame([Book::class], array_column($config['indices'], 'class'));
+    }
+
+    public function testAnAttributeNamingNoIndexJoinsTheEntryTheClassAlreadyHas(): void
+    {
+        $config = $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+            'indices' => [[
+                'name' => 'books',
+                'class' => Book::class,
+                'settings' => [],
+                'type' => 'orm',
+                'data_provider' => null,
+                'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
+                'serializer_groups' => ['public'],
+                'enable_serializer_groups' => true,
+            ]],
+        ]);
+
+        $forBook = array_values(array_filter($config['indices'], static fn (array $i): bool => Book::class === $i['class']));
+
+        self::assertCount(1, $forBook, 'naming no index must not add a second one beside it');
+        self::assertSame('books', $forBook[0]['name']);
+        self::assertSame(['stopWords' => ['the']], $forBook[0]['settings']);
+    }
+
+    public function testAClassConfiguredAsTwoIndicesNeedsTheAttributeToSayWhichOne(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('is configured as more than one index');
+
+        $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+            'indices' => [
+                ['name' => 'books', 'class' => Book::class, 'settings' => []],
+                ['name' => 'tomes', 'class' => Book::class, 'settings' => []],
+            ],
+        ]);
+    }
+
+    public function testAMisspeltSettingIsABuildErrorRatherThanAFailureAtIndexCreation(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('is not valid');
+
+        $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/BadSetting']]);
+    }
+
+    public function testTheServiceEscapeIsRejectedInAnAttribute(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('cannot use the "_service" setting');
+
+        $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/ServiceSetting']]);
+    }
+
+    public function testAnOrmIndexWithoutDoctrineSaysSo(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.bundles', []);
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('because `doctrine/doctrine-bundle` bundle is not installed');
+
+        $this->process($container, ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
+    }
+
+    public function testAPathThatIsNotADirectoryIsReported(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('is not a directory');
+
+        $this->process($this->container(), ['attribute_paths' => [__DIR__.'/does-not-exist']]);
+    }
+
+    private function container(): ContainerBuilder
+    {
+        $container = new ContainerBuilder();
+        // A real container always carries these, and the pass needs them to register ORM providers.
+        $container->setParameter('kernel.bundles', ['DoctrineBundle' => DoctrineBundle::class]);
+        $container->setDefinition('doctrine', new Definition(\stdClass::class));
+
+        return $container;
+    }
+
+    /**
+     * @param array<mixed> $config
+     *
+     * @return array<mixed>
+     */
+    private function process(ContainerBuilder $container, array $config): array
+    {
+        $config += ['prefix' => '', 'indices' => [], 'class_scoping' => ['enabled' => false, 'attribute' => '_meilisearch_class']];
+
+        $container->setDefinition('meilisearch.manager', new Definition(\stdClass::class, [null, null, null, null, $config]));
+        $container->setDefinition('meilisearch.service', new Definition(\stdClass::class, [null, null, $config]));
+
+        (new IndexAttributePass())->process($container);
+
+        $processed = $container->getDefinition('meilisearch.manager')->getArgument(4);
+        self::assertIsArray($processed);
+
+        return $processed;
+    }
+}

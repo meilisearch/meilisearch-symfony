@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Meilisearch\Bundle\Attribute;
+
+use Meilisearch\Contracts\Index\Settings;
+
+/**
+ * Declares the class it marks as a Meilisearch index, as one entry of `meilisearch.indices`.
+ *
+ * @phpstan-import-type RawSettings from Settings
+ *
+ * The values it carries override the ones a `meilisearch.indices` entry for the same class gives,
+ * the way a later configuration fragment overrides an earlier one: `settings` is replaced whole
+ * rather than merged per key, which is the rule `performNoDeepMerging()` already gives that node.
+ */
+#[\Attribute(\Attribute::TARGET_CLASS)]
+final class Index
+{
+    /**
+     * @param non-empty-string|null       $name             defaults to the short class name, lowercased
+     * @param non-empty-string|null       $primaryKey
+     * @param list<non-empty-string>|null $serializerGroups null leaves whatever the YAML entry gives
+     * @param RawSettings|null            $settings         replaces the YAML settings of the same entry, whole - the shape `Configuration::settingsNode()` accepts
+     * @param non-empty-string|null       $indexIf          property accessor path deciding whether an entry is indexed
+     */
+    public function __construct(
+        public readonly ?string $name = null,
+        public readonly ?string $primaryKey = null,
+        public readonly ?array $serializerGroups = null,
+        public readonly ?array $settings = null,
+        public readonly ?string $indexIf = null,
+        public readonly ?bool $classScoping = null,
+    ) {
+    }
+}

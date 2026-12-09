@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\DependencyInjection;
 
+use Meilisearch\Bundle\Attribute\Index as IndexAttribute;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
+use Meilisearch\Bundle\DependencyInjection\Compiler\IndexAttributePass;
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\MeilisearchBundle;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Services\UnixTimestampNormalizer;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -85,6 +88,15 @@ final class MeilisearchExtension extends Extension
             ->replaceArgument(1, $config['api_key'])
             ->replaceArgument(2, new Reference($config['http_client'], ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
             ->replaceArgument(4, [MeilisearchBundle::qualifiedVersion()]);
+
+        // Resource tags let a class that is NOT a service carry one - an entity, typically. The call
+        // is guarded, and the `attribute_paths` scan covers a container that does not offer them.
+        $container->registerAttributeForAutoconfiguration(IndexAttribute::class, static function (ChildDefinition $definition): void {
+            // Not every supported Symfony has resource tags. @phpstan-ignore-next-line
+            if (method_exists($definition, 'addResourceTag')) {
+                $definition->addResourceTag(IndexAttributePass::TAG);
+            }
+        });
 
         $container->findDefinition('meilisearch.service')
             ->replaceArgument(0, new Reference($config['serializer']))

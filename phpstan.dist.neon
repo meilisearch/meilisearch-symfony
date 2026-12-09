@@ -6,3 +6,6 @@ parameters:
 	paths:
 		- src
 		- tests
+	excludePaths:
+		# Deliberately invalid settings, so that the runtime guard has something to reject.
+		- tests/Unit/DependencyInjection/Fixtures/ServiceSetting
