@@ -187,7 +187,42 @@ final class MeilisearchKeyCommandsTest extends TestCase
         $payload = json_decode($this->requestBodyFor('PATCH', 'http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001'), true);
 
         self::assertIsArray($payload);
-        self::assertSame(['name' => 'Renamed', 'description' => null], $payload);
+        self::assertSame(['name', 'description'], array_keys($payload), 'actions and indexes are not updatable');
+    }
+
+    public function testAnUpdateKeepsTheFieldItWasNotGiven(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:update',
+            'key' => '7f8e0000-0000-4000-8000-000000000001',
+            '--name' => 'Renamed',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('PATCH', 'http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame('Original description', $payload['description'], 'the engine reads a null as a request to clear the field');
+    }
+
+    public function testAnEmptyValueClearsTheField(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:update',
+            'key' => '7f8e0000-0000-4000-8000-000000000001',
+            '--description' => '',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('PATCH', 'http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001'), true);
+
+        self::assertIsArray($payload);
+        self::assertNull($payload['description'], 'an empty value is how a field is cleared on purpose');
+        self::assertSame('Default Search', $payload['name'], 'the field that was not named is untouched');
     }
 
     public function testUpdateWithNothingToChangeIsRefused(): void
@@ -222,13 +257,13 @@ final class MeilisearchKeyCommandsTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private static function key(string $uid, string $name, ?string $expiresAt = null): array
+    private static function key(string $uid, string $name, ?string $expiresAt = null, ?string $description = null): array
     {
         return [
             'uid' => $uid,
             'key' => $uid,
             'name' => $name,
-            'description' => null,
+            'description' => $description,
             'actions' => ['search'],
             'indexes' => ['*'],
             'expiresAt' => $expiresAt,
@@ -263,6 +298,10 @@ final class MeilisearchKeyCommandsTest extends TestCase
                     'limit' => 20,
                     'total' => \count($listing),
                 ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]),
+                'GET http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse(json_encode(
+                    self::key('7f8e0000-0000-4000-8000-000000000001', 'Default Search', null, 'Original description'),
+                    \JSON_THROW_ON_ERROR,
+                ), ['response_headers' => ['content-type' => 'application/json']]),
                 'POST http://meilisearch.test/keys' => new MockResponse(json_encode(
                     self::key('9a1c0000-0000-4000-8000-000000000002', 'Frontend search'),
                     \JSON_THROW_ON_ERROR,

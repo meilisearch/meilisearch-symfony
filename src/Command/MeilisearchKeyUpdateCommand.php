@@ -26,8 +26,8 @@ final class MeilisearchKeyUpdateCommand extends Command
     {
         $this
             ->addArgument('key', InputArgument::REQUIRED, 'The uid or key of an existing API key')
-            ->addOption('name', null, InputOption::VALUE_OPTIONAL, 'A new name')
-            ->addOption('description', null, InputOption::VALUE_OPTIONAL, 'A new description');
+            ->addOption('name', null, InputOption::VALUE_OPTIONAL, 'A new name, or an empty value to clear it')
+            ->addOption('description', null, InputOption::VALUE_OPTIONAL, 'A new description, or an empty value to clear it');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -51,10 +51,15 @@ final class MeilisearchKeyUpdateCommand extends Command
             return Command::INVALID;
         }
 
+        // The query carries both fields on every request and the engine reads a null as a request
+        // to clear one, so a field the caller did not name is carried over from the key as it
+        // stands. An empty value is how either one is cleared on purpose.
+        $current = $this->keys->get($keyOrUid);
+
         $key = $this->keys->update(new UpdateKeyQuery(
             $keyOrUid,
-            \is_string($name) && '' !== $name ? $name : null,
-            \is_string($description) && '' !== $description ? $description : null,
+            \is_string($name) ? ('' !== $name ? $name : null) : $current->getName(),
+            \is_string($description) ? ('' !== $description ? $description : null) : $current->getDescription(),
         ));
 
         $io->success(\sprintf('Updated key %s.', $key->getUid()));
