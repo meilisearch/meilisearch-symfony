@@ -131,6 +131,19 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertSame(['*'], $payload['indexes'], 'a star is passed through rather than prefixed');
     }
 
+    public function testAnIndexNameThatMerelyContainsThePrefixIsStillPrefixed(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search', '--indices' => 'my_app_posts']);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('POST', 'http://meilisearch.test/keys'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame(['app_my_app_posts'], $payload['indexes'], 'the prefix is resolved at the start of the name, not anywhere in it');
+    }
+
     public function testDeleteWithAnEmptyKeyIsRefused(): void
     {
         $tester = $this->createApplicationTester();

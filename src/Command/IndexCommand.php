@@ -57,8 +57,9 @@ abstract class IndexCommand extends Command
         }
 
         return array_map(function (string $item): string {
-            // Check if the given index name already contains the prefix
-            if (!str_contains($item, $this->prefix)) {
+            // At the start of the name, not anywhere in it: with the prefix `app_`, the index
+            // `my_app_posts` is configured as `app_my_app_posts` and must still be prefixed.
+            if (!str_starts_with($item, $this->prefix)) {
                 return $this->prefix.$item;
             }
 
