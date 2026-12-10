@@ -118,6 +118,48 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertSame([], $this->requests);
     }
 
+    public function testAStarScopesTheKeyToEveryIndex(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search', '--indices' => '*']);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('POST', 'http://meilisearch.test/keys'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame(['*'], $payload['indexes'], 'a star is passed through rather than prefixed');
+    }
+
+    public function testDeleteWithAnEmptyKeyIsRefused(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:delete', 'key' => '']);
+
+        self::assertSame(2, $tester->getStatusCode());
+        self::assertSame([], $this->requests, 'an empty uid must not reach the server');
+    }
+
+    public function testUpdateWithAnEmptyKeyIsRefused(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:update', 'key' => '', '--name' => 'Renamed']);
+
+        self::assertSame(2, $tester->getStatusCode());
+        self::assertSame([], $this->requests);
+    }
+
+    public function testAnApiRejectionSurfacesRatherThanBeingSwallowed(): void
+    {
+        $tester = $this->createApplicationTester(reject: true);
+        $status = $tester->run(['command' => 'meilisearch:key:list']);
+
+        // The exception carries the HTTP status as its code, and the application uses it; a real
+        // CLI clamps it, which only happens when the application exits on its own.
+        self::assertNotSame(0, $status, 'a refused request must not read as a successful listing');
+        self::assertStringContainsString('invalid', $tester->getDisplay());
+    }
+
     public function testUpdateSendsOnlyTheFieldsThatCanBeUpdated(): void
     {
         $tester = $this->createApplicationTester();
@@ -185,13 +227,20 @@ final class MeilisearchKeyCommandsTest extends TestCase
     /**
      * @param list<array<string, mixed>>|null $keys the listing's contents; null for the default one
      */
-    private function createApplicationTester(?array $keys = null): ApplicationTester
+    private function createApplicationTester(?array $keys = null, bool $reject = false): ApplicationTester
     {
         $this->requests = [];
         $listing = $keys ?? [self::key('7f8e0000-0000-4000-8000-000000000001', 'Default Search')];
 
-        $httpClient = new MockHttpClient(function (string $method, string $url, array $options) use ($listing): MockResponse {
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options) use ($listing, $reject): MockResponse {
             $this->requests[] = ['method' => $method, 'url' => $url, 'body' => (string) ($options['body'] ?? '')];
+
+            if ($reject) {
+                return new MockResponse(
+                    '{"message":"The provided API key is invalid.","code":"invalid_api_key","type":"auth","link":"https://example.test"}',
+                    ['http_code' => 403, 'response_headers' => ['content-type' => 'application/json']],
+                );
+            }
 
             // The client spells the collection URL with a trailing slash.
             return match ($method.' '.rtrim($url, '/')) {

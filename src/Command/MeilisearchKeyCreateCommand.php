@@ -54,13 +54,7 @@ final class MeilisearchKeyCreateCommand extends IndexCommand
             return Command::INVALID;
         }
 
-        $expiresAt = $input->getOption('expires-at');
-
-        if (null !== $expiresAt && !\is_string($expiresAt)) {
-            $io->error('The --expires-at option takes a date.');
-
-            return Command::INVALID;
-        }
+        $expiresAt = self::option($input, 'expires-at');
 
         $key = $this->keys->create(new CreateKeyQuery(
             $actions,
