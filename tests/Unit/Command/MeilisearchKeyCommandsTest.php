@@ -49,6 +49,18 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertStringContainsString('never', $display, 'a key with no expiry says so rather than showing an empty cell');
     }
 
+    public function testAnEmptyListingSaysSoRatherThanPrintingAnEmptyTable(): void
+    {
+        $tester = $this->createApplicationTester(keys: []);
+        $tester->run(['command' => 'meilisearch:key:list']);
+
+        $display = $tester->getDisplay();
+
+        self::assertSame(0, $tester->getStatusCode(), $display);
+        self::assertStringContainsString('No API keys', $display);
+        self::assertStringNotContainsString('UID', $display);
+    }
+
     public function testCreateScopesTheKeyToThePrefixedIndexNames(): void
     {
         $tester = $this->createApplicationTester();
@@ -170,20 +182,24 @@ final class MeilisearchKeyCommandsTest extends TestCase
         ];
     }
 
-    private function createApplicationTester(): ApplicationTester
+    /**
+     * @param list<array<string, mixed>>|null $keys the listing's contents; null for the default one
+     */
+    private function createApplicationTester(?array $keys = null): ApplicationTester
     {
         $this->requests = [];
+        $listing = $keys ?? [self::key('7f8e0000-0000-4000-8000-000000000001', 'Default Search')];
 
-        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options) use ($listing): MockResponse {
             $this->requests[] = ['method' => $method, 'url' => $url, 'body' => (string) ($options['body'] ?? '')];
 
             // The client spells the collection URL with a trailing slash.
             return match ($method.' '.rtrim($url, '/')) {
                 'GET http://meilisearch.test/keys' => new MockResponse(json_encode([
-                    'results' => [self::key('7f8e0000-0000-4000-8000-000000000001', 'Default Search')],
+                    'results' => $listing,
                     'offset' => 0,
                     'limit' => 20,
-                    'total' => 1,
+                    'total' => \count($listing),
                 ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]),
                 'POST http://meilisearch.test/keys' => new MockResponse(json_encode(
                     self::key('9a1c0000-0000-4000-8000-000000000002', 'Frontend search'),
