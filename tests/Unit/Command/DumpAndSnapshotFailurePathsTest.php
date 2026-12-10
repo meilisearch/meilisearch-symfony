@@ -8,22 +8,21 @@ use Meilisearch\Bundle\Command\MeilisearchDumpCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchSnapshotCreateCommand;
 use Meilisearch\Bundle\Engine;
 use Meilisearch\Client;
-use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * The paths a real instance will not produce on demand: a refused request, a wait that runs out,
  * and a task that finishes in a status other than Succeeded.
  *
- * Stubbed at the PSR-18 layer rather than on the client, because `createDump()` returns an array
- * on the oldest supported client and a Task on the newest - a doubled client would pin one of the
- * two and fail on the other.
+ * The transport is mocked rather than the client, because `createDump()` returns an array on the
+ * oldest supported client and a Task on the newest - a doubled client would pin one of the two and
+ * fail on the other.
  */
 final class DumpAndSnapshotFailurePathsTest extends TestCase
 {
@@ -42,10 +41,9 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
     #[DataProvider('commands')]
     public function testARefusedRequestIsReportedAndFails(string $noun, \Closure $factory): void
     {
-        $tester = $this->tester($factory, static fn (RequestInterface $request): ResponseInterface => new Response(
-            403,
-            ['Content-Type' => 'application/json'],
-            '{"message":"The provided API key is invalid.","code":"invalid_api_key","type":"auth","link":"https://example.test"}'
+        $tester = $this->tester($factory, static fn (string $method, string $url): MockResponse => new MockResponse(
+            '{"message":"The provided API key is invalid.","code":"invalid_api_key","type":"auth","link":"https://example.test"}',
+            ['http_code' => 403, 'response_headers' => ['content-type' => 'application/json']],
         ));
 
         self::assertSame(1, $tester->execute([]));
@@ -59,7 +57,7 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
     public function testAWaitThatRunsOutSaysTheTaskIsStillRunning(string $noun, \Closure $factory): void
     {
         // The task never leaves `enqueued`, so the wait runs out instead of returning.
-        $tester = $this->tester($factory, static fn (RequestInterface $request): ResponseInterface => self::taskResponse('enqueued'));
+        $tester = $this->tester($factory, static fn (string $method, string $url): MockResponse => self::taskResponse('enqueued'));
 
         self::assertSame(1, $tester->execute(['--response-timeout' => '100']));
 
@@ -75,7 +73,7 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
     #[DataProvider('commands')]
     public function testAFailedTaskIsReportedWithItsMessage(string $noun, \Closure $factory): void
     {
-        $tester = $this->tester($factory, static fn (RequestInterface $r): ResponseInterface => self::isTaskPoll($r)
+        $tester = $this->tester($factory, static fn (string $method, string $url): MockResponse => self::isTaskPoll($url)
             ? self::taskResponse('failed')
             : self::taskResponse('enqueued'));
 
@@ -92,7 +90,7 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
     #[DataProvider('commands')]
     public function testACanceledTaskIsNotReportedAsCreated(string $noun, \Closure $factory): void
     {
-        $tester = $this->tester($factory, static fn (RequestInterface $r): ResponseInterface => self::isTaskPoll($r)
+        $tester = $this->tester($factory, static fn (string $method, string $url): MockResponse => self::isTaskPoll($url)
             ? self::taskResponse('canceled')
             : self::taskResponse('enqueued'));
 
@@ -103,12 +101,12 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
         self::assertStringNotContainsString('[OK]', $display);
     }
 
-    private static function isTaskPoll(RequestInterface $request): bool
+    private static function isTaskPoll(string $url): bool
     {
-        return str_contains($request->getUri()->getPath(), '/tasks/');
+        return str_contains($url, '/tasks/');
     }
 
-    private static function taskResponse(string $status): ResponseInterface
+    private static function taskResponse(string $status): MockResponse
     {
         $task = [
             'taskUid' => 1,
@@ -128,17 +126,16 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
             ];
         }
 
-        return new Response(200, ['Content-Type' => 'application/json'], json_encode($task, \JSON_THROW_ON_ERROR));
+        return new MockResponse(json_encode($task, \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
     }
 
     /**
-     * @param \Closure(Engine): Command                     $factory
-     * @param \Closure(RequestInterface): ResponseInterface $answer
+     * @param \Closure(Engine): Command              $factory
+     * @param \Closure(string, string): MockResponse $answer
      */
     private function tester(\Closure $factory, \Closure $answer): CommandTester
     {
-        $http = $this->createMock(ClientInterface::class);
-        $http->method('sendRequest')->willReturnCallback($answer);
+        $http = new Psr18Client(new MockHttpClient($answer, 'http://meilisearch.test'));
 
         return new CommandTester($factory(new Engine(new Client('http://meilisearch.test', null, $http))));
     }
