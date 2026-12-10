@@ -92,7 +92,7 @@ final class MeilisearchExtension extends Extension
         // Resource tags let a class that is NOT a service carry one - an entity, typically. The call
         // is guarded, and the `attribute_paths` scan covers a container that does not offer them.
         $container->registerAttributeForAutoconfiguration(IndexAttribute::class, static function (ChildDefinition $definition): void {
-            // Not every supported Symfony has resource tags. @phpstan-ignore-next-line
+            // @phpstan-ignore function.alreadyNarrowedType (not every supported Symfony has resource tags)
             if (method_exists($definition, 'addResourceTag')) {
                 $definition->addResourceTag(IndexAttributePass::TAG);
             }

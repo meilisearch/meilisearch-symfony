@@ -72,7 +72,7 @@ final class IndexAttributePass implements CompilerPassInterface
     {
         $found = [];
 
-        // Not every supported Symfony has resource tags. @phpstan-ignore-next-line
+        // @phpstan-ignore function.alreadyNarrowedType (not every supported Symfony has resource tags)
         if (method_exists($container, 'findTaggedResourceIds')) {
             foreach ($container->findTaggedResourceIds(self::TAG, false) as $id => $tags) {
                 $class = $container->hasDefinition($id) ? ($container->getDefinition($id)->getClass() ?? $id) : $id;

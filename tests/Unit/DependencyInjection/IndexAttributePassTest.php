@@ -84,7 +84,7 @@ final class IndexAttributePassTest extends TestCase
     {
         $container = $this->container();
 
-        // The guard is what the pass itself does; where the API exists it is always true. @phpstan-ignore-next-line
+        // @phpstan-ignore function.alreadyNarrowedType (the guard the pass itself uses; where the API exists it is always true)
         if (!method_exists($container, 'findTaggedResourceIds')) {
             self::markTestSkipped('This symfony/dependency-injection has no resource tags.');
         }
@@ -177,7 +177,7 @@ final class IndexAttributePassTest extends TestCase
     {
         $container = $this->container();
 
-        // The guard is what the pass itself does; where the API exists it is always true. @phpstan-ignore-next-line
+        // @phpstan-ignore function.alreadyNarrowedType (the guard the pass itself uses; where the API exists it is always true)
         if (!method_exists($container, 'findTaggedResourceIds')) {
             self::markTestSkipped('This symfony/dependency-injection has no resource tags.');
         }
