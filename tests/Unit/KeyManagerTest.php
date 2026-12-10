@@ -47,6 +47,21 @@ final class KeyManagerTest extends TestCase
         self::assertEquals($built->getCreatedAt(), $fromArray->getCreatedAt());
     }
 
+    public function testTheSnapshotsWildcardIsAnActionLikeAnyOther(): void
+    {
+        $file = (new \ReflectionEnum(KeyAction::class))->getFileName();
+
+        if (!\is_string($file) || !str_ends_with($file, \DIRECTORY_SEPARATOR.'src'.\DIRECTORY_SEPARATOR.'polyfill.php')) {
+            self::markTestSkipped('The installed client declares KeyAction itself, so its cases are not this bundle\'s to complete.');
+        }
+
+        // The engine has answered with this action since v1.16, and the conversion throws on a
+        // case the enum does not carry - which takes the whole listing down, not just the one key.
+        $key = Key::fromArray(['actions' => ['snapshots.*']] + self::payload());
+
+        self::assertSame(['snapshots.*'], array_column($key->getActions(), 'value'));
+    }
+
     public function testAQueryCarriesTheUidItWasGiven(): void
     {
         $query = new CreateKeyQuery([KeyAction::Search], ['*'], 'Named', null, '9a1c0000-0000-4000-8000-000000000002');
