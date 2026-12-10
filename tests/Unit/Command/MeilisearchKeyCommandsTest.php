@@ -89,6 +89,7 @@ final class MeilisearchKeyCommandsTest extends TestCase
         $display = $tester->getDisplay();
 
         self::assertStringContainsString('9a1c0000-0000-4000-8000-000000000002', $display);
+        self::assertStringContainsString('secret-9a1c0000-0000-4000-8000-000000000002', $display, 'the credential itself, which is not the uid');
         self::assertStringContainsString('only time the key is shown', $display);
     }
 
@@ -314,7 +315,9 @@ final class MeilisearchKeyCommandsTest extends TestCase
     {
         return [
             'uid' => $uid,
-            'key' => $uid,
+            // Deliberately not the uid: an assertion on the uid alone passes just as well with
+            // the credential missing from the output.
+            'key' => 'secret-'.$uid,
             'name' => $name,
             'description' => $description,
             'actions' => ['search'],
