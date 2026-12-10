@@ -406,7 +406,8 @@ final class IndexAttributePass implements CompilerPassInterface
 
                 // Naming no index means "the entry this class already has", whatever it is called;
                 // matching on the short-name default instead would add a second index beside it.
-                if (null === $attribute->name || ($indice['name'] ?? null) === $name) {
+                // Naming one means that entry, so the name to compare is the attribute's own.
+                if (null === $attribute->name || ($indice['name'] ?? null) === $attribute->name) {
                     $matches[] = $key;
                 }
             }

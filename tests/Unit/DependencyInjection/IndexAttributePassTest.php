@@ -217,6 +217,27 @@ final class IndexAttributePassTest extends TestCase
         self::assertSame(['stopWords' => ['the']], $forBook[0]['settings']);
     }
 
+    public function testAnAttributeNamingItsIndexFindsThatEntryRatherThanAddingASecond(): void
+    {
+        $config = $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+            'indices' => [[
+                // Journal declares #[Index(name: 'journals')], and the short name is 'journal'.
+                'name' => 'journals',
+                'class' => Journal::class,
+                'settings' => [],
+                'type' => 'orm',
+                'data_provider' => null,
+                'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
+            ]],
+        ]);
+
+        $forJournal = array_values(array_filter($config['indices'], static fn (array $i): bool => Journal::class === $i['class']));
+
+        self::assertCount(1, $forJournal, 'an explicit name must match the entry that carries it');
+        self::assertSame(['stopWords' => ['a']], $forJournal[0]['settings']);
+    }
+
     public function testAClassConfiguredAsTwoIndicesNeedsTheAttributeToSayWhichOne(): void
     {
         $this->expectException(InvalidArgumentException::class);
