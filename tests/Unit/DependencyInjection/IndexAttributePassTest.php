@@ -279,6 +279,22 @@ final class IndexAttributePassTest extends TestCase
         $this->process($container, ['attribute_paths' => [__DIR__.'/../../Entity/Attribute']]);
     }
 
+    public function testEveryClassAScannedFileDeclaresIsCollected(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/MultipleClasses']]);
+
+        self::assertSame(['product'], array_column($config['indices'], 'name'), 'the attributed class is the second one the file declares');
+    }
+
+    public function testAClassThatCannotBeLoadedIsReportedRatherThanSkippedInSilence(): void
+    {
+        $container = $this->container();
+
+        $this->process($container, ['attribute_paths' => [__DIR__.'/Fixtures/Unloadable']]);
+
+        self::assertStringContainsString('Fixtures\\Unloadable\\Orphan', implode("\n", $container->getCompiler()->getLog()));
+    }
+
     public function testAPathThatIsNotADirectoryIsReported(): void
     {
         $this->expectException(InvalidArgumentException::class);

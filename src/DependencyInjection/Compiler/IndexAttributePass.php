@@ -129,20 +129,31 @@ final class IndexAttributePass implements CompilerPassInterface
         );
 
         foreach ($files as $file) {
-            $class = self::classOf((string) $file);
+            $declared = self::classesOf((string) $file);
+            $loaded = [];
 
-            if (null === $class) {
-                continue;
+            foreach ($declared as $class) {
+                // Autoloading can fail on a class whose optional parent is not installed, and a
+                // compiler pass must not take the build down for a file it merely walked past.
+                // The failure is logged rather than swallowed: a class carrying the attribute
+                // loses its index here, and the compiler log is where that is visible.
+                try {
+                    if (class_exists($class)) {
+                        $loaded[$class] = true;
+                        $classes[] = $class;
+                    }
+                } catch (\Throwable $e) {
+                    $container->log($this, \sprintf('Skipped "%s", which could not be loaded: %s', $class, $e->getMessage()));
+                }
             }
 
-            // Autoloading can fail on a class whose optional parent is not installed, and a
-            // compiler pass must not take the build down for a file it merely walked past.
-            try {
-                if (class_exists($class)) {
+            // Only one of the names a file declares resolves to that file through PSR-4, and
+            // loading it declares the rest: a name that did not resolve on its own is here once
+            // a sibling has brought the file in.
+            foreach ($declared as $class) {
+                if (!isset($loaded[$class]) && class_exists($class, false)) {
                     $classes[] = $class;
                 }
-            } catch (\Throwable) {
-                continue;
             }
         }
 
@@ -150,16 +161,17 @@ final class IndexAttributePass implements CompilerPassInterface
     }
 
     /**
-     * The fully qualified name a PHP file declares, read from its tokens: the file itself is never
+     * The fully qualified names a PHP file declares, read from its tokens: the file itself is never
      * included, so a file holding no class the bundle wants is never executed.
      *
-     * @return class-string|null
+     * @return list<class-string>
      */
-    private static function classOf(string $file): ?string
+    private static function classesOf(string $file): array
     {
         $tokens = token_get_all((string) file_get_contents($file));
         $namespace = '';
         $count = \count($tokens);
+        $classes = [];
 
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
@@ -182,9 +194,9 @@ final class IndexAttributePass implements CompilerPassInterface
                 }
             }
 
-            // `Foo::class`, `new class` and the named argument `class:` all emit T_CLASS, so the
-            // first one in a file is rarely the declaration. A declaration is the only place the
-            // keyword is followed straight away by the name, which is what this requires.
+            // `Foo::class`, `new class` and the named argument `class:` all emit T_CLASS, so most
+            // of them are not declarations. A declaration is the only place the keyword is
+            // followed straight away by the name, which is what this requires.
             if (\T_CLASS === $token[0]) {
                 if (!self::isClassKeywordOfADeclaration($tokens, $i)) {
                     continue;
@@ -201,13 +213,14 @@ final class IndexAttributePass implements CompilerPassInterface
 
                     /** @var class-string $name */
                     $name = '' === $namespace ? $tokens[$j][1] : $namespace.'\\'.$tokens[$j][1];
+                    $classes[] = $name;
 
-                    return $name;
+                    break;
                 }
             }
         }
 
-        return null;
+        return $classes;
     }
 
     /**
