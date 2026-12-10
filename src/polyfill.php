@@ -527,7 +527,9 @@ namespace Meilisearch\Contracts {
                     'indexes' => $this->indexes,
                     'description' => $this->description,
                     'name' => $this->name,
-                    'expiresAt' => $this->expiresAt?->format('Y-m-d\TH:i:s.vu\Z'),
+                    // Converted rather than relabelled: the `Z` is a literal, so an expiry carrying
+                    // an offset would otherwise name a moment that much later than it was given.
+                    'expiresAt' => $this->expiresAt?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.vu\Z'),
                 ];
 
                 if (null !== $this->uid) {

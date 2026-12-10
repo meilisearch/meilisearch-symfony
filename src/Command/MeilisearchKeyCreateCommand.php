@@ -62,7 +62,7 @@ final class MeilisearchKeyCreateCommand extends IndexCommand
             self::option($input, 'name'),
             self::option($input, 'description'),
             null,
-            null !== $expiresAt ? new \DateTimeImmutable($expiresAt) : null,
+            null !== $expiresAt ? (new \DateTimeImmutable($expiresAt))->setTimezone(new \DateTimeZone('UTC')) : null,
         ));
 
         $io->success(\sprintf('Created key %s.', $key->getUid()));

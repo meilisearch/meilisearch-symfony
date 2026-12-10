@@ -161,6 +161,25 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertSame(['app_my_app_posts'], $payload['indexes'], 'the prefix is resolved at the start of the name, not anywhere in it');
     }
 
+    public function testTheExpiryIsSentAsUtcRatherThanRelabelledWallClockTime(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:create',
+            '--actions' => 'search',
+            '--indices' => '*',
+            '--expires-at' => '2030-01-01T10:00:00+02:00',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('POST', 'http://meilisearch.test/keys'), true);
+
+        self::assertIsArray($payload);
+        self::assertIsString($payload['expiresAt']);
+        self::assertStringStartsWith('2030-01-01T08:00:00', $payload['expiresAt'], 'a key must not outlive the moment it was given');
+    }
+
     public function testDeleteWithAnEmptyKeyIsRefused(): void
     {
         $tester = $this->createApplicationTester();
