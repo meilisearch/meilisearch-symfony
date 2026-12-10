@@ -131,6 +131,23 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertSame(['*'], $payload['indexes'], 'a star is passed through rather than prefixed');
     }
 
+    public function testEveryPageOfTheListingIsRead(): void
+    {
+        $listing = [];
+
+        for ($i = 1; $i <= 21; ++$i) {
+            $listing[] = self::key(\sprintf('7f8e0000-0000-4000-8000-%012d', $i), \sprintf('Key %d', $i));
+        }
+
+        $tester = $this->createApplicationTester($listing);
+        $tester->run(['command' => 'meilisearch:key:list']);
+
+        $display = $tester->getDisplay();
+
+        self::assertSame(0, $tester->getStatusCode(), $display);
+        self::assertStringContainsString('Key 21', $display, 'the engine answers 20 at a time');
+    }
+
     public function testAnIndexNameThatMerelyContainsThePrefixIsStillPrefixed(): void
     {
         $tester = $this->createApplicationTester();
@@ -255,6 +272,23 @@ final class MeilisearchKeyCommandsTest extends TestCase
     }
 
     /**
+     * One page of the listing, as the engine answers it: 20 at a time unless asked otherwise.
+     *
+     * @param list<array<string, mixed>> $listing
+     */
+    private static function page(array $listing, int $offset): MockResponse
+    {
+        $limit = 20;
+
+        return new MockResponse(json_encode([
+            'results' => \array_slice($listing, $offset, $limit),
+            'offset' => $offset,
+            'limit' => $limit,
+            'total' => \count($listing),
+        ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private static function key(string $uid, string $name, ?string $expiresAt = null, ?string $description = null): array
@@ -290,27 +324,26 @@ final class MeilisearchKeyCommandsTest extends TestCase
                 );
             }
 
-            // The client spells the collection URL with a trailing slash.
-            return match ($method.' '.rtrim($url, '/')) {
-                'GET http://meilisearch.test/keys' => new MockResponse(json_encode([
-                    'results' => $listing,
-                    'offset' => 0,
-                    'limit' => 20,
-                    'total' => \count($listing),
-                ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]),
-                'GET http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse(json_encode(
+            // The client spells the collection URL with a trailing slash, and the listing carries
+            // its page in the query string.
+            $path = rtrim((string) parse_url($url, \PHP_URL_PATH), '/');
+            parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+
+            return match ($method.' '.$path) {
+                'GET /keys' => self::page($listing, isset($query['offset']) ? (int) $query['offset'] : 0),
+                'GET /keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse(json_encode(
                     self::key('7f8e0000-0000-4000-8000-000000000001', 'Default Search', null, 'Original description'),
                     \JSON_THROW_ON_ERROR,
                 ), ['response_headers' => ['content-type' => 'application/json']]),
-                'POST http://meilisearch.test/keys' => new MockResponse(json_encode(
+                'POST /keys' => new MockResponse(json_encode(
                     self::key('9a1c0000-0000-4000-8000-000000000002', 'Frontend search'),
                     \JSON_THROW_ON_ERROR,
                 ), ['http_code' => 201, 'response_headers' => ['content-type' => 'application/json']]),
-                'PATCH http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse(json_encode(
+                'PATCH /keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse(json_encode(
                     self::key('7f8e0000-0000-4000-8000-000000000001', 'Renamed'),
                     \JSON_THROW_ON_ERROR,
                 ), ['response_headers' => ['content-type' => 'application/json']]),
-                'DELETE http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse('', ['http_code' => 204]),
+                'DELETE /keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse('', ['http_code' => 204]),
                 default => throw new \LogicException(\sprintf('Unexpected request "%s %s".', $method, $url)),
             };
         });

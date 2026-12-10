@@ -25,15 +25,24 @@ final class KeyManager
     }
 
     /**
+     * Every key, read page by page: the engine answers 20 at a time, and a listing cut off there
+     * hides the uid the other commands are given.
+     *
      * @return list<Key>
      */
-    public function all(?KeysQuery $query = null): array
+    public function all(): array
     {
         $keys = [];
+        $query = new KeysQuery();
 
-        foreach ($this->client->getKeys($query)->getResults() as $key) {
-            $keys[] = self::normalize($key);
-        }
+        do {
+            $page = $this->client->getKeys($query->setOffset(\count($keys)));
+            $results = $page->getResults();
+
+            foreach ($results as $key) {
+                $keys[] = self::normalize($key);
+            }
+        } while ([] !== $results && \count($keys) < $page->getTotal());
 
         return $keys;
     }
