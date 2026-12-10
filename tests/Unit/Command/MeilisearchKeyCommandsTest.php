@@ -244,6 +244,20 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertSame('Original description', $payload['description'], 'the engine reads a null as a request to clear the field');
     }
 
+    public function testAnUpdateGivingBothFieldsDoesNotReadTheKeyFirst(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:update',
+            'key' => '7f8e0000-0000-4000-8000-000000000001',
+            '--name' => 'Renamed',
+            '--description' => 'Rewritten',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['PATCH'], array_column($this->requests, 'method'), 'nothing to carry over, so the update must not demand keys.get');
+    }
+
     public function testAnEmptyValueClearsTheField(): void
     {
         $tester = $this->createApplicationTester();

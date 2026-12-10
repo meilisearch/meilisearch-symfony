@@ -54,7 +54,10 @@ final class MeilisearchKeyUpdateCommand extends Command
         // The query carries both fields on every request and the engine reads a null as a request
         // to clear one, so a field the caller did not name is carried over from the key as it
         // stands. An empty value is how either one is cleared on purpose.
-        $current = $this->keys->get($keyOrUid);
+        //
+        // Only when there is something to carry over. Both given, and reading the key would ask
+        // `keys.get` of a credential that needs nothing but `keys.update`.
+        $current = \is_string($name) && \is_string($description) ? null : $this->keys->get($keyOrUid);
 
         $key = $this->keys->update(new UpdateKeyQuery(
             $keyOrUid,
