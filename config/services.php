@@ -7,6 +7,10 @@ use Meilisearch\Bundle\Command\MeilisearchCompactCommand;
 use Meilisearch\Bundle\Command\MeilisearchCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchDeleteCommand;
 use Meilisearch\Bundle\Command\MeilisearchImportCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyCreateCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyDeleteCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyListCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyUpdateCommand;
 use Meilisearch\Bundle\Command\MeilisearchResetSettingsCommand;
 use Meilisearch\Bundle\Command\MeilisearchStatsCommand;
 use Meilisearch\Bundle\Command\MeilisearchUpdateSettingsCommand;
@@ -14,6 +18,7 @@ use Meilisearch\Bundle\DataProvider\DataProviderRegistry;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
 use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\Identifier\DefaultIdNormalizer;
+use Meilisearch\Bundle\KeyManager;
 use Meilisearch\Bundle\Identifier\IdNormalizerInterface;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Bundle\SearchService;
@@ -31,6 +36,11 @@ return static function (ContainerConfigurator $container) {
         ->args([service('meilisearch.client')]);
 
     $services->alias(Engine::class, 'meilisearch.engine');
+
+    $services->set('meilisearch.key_manager', KeyManager::class)
+        ->args([service('meilisearch.client')]);
+
+    $services->alias(KeyManager::class, 'meilisearch.key_manager');
 
     $services->set('meilisearch.service', MeilisearchService::class)
         ->public()
@@ -138,6 +148,25 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.client'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:reset-settings|meili:reset-settings', 'description' => 'Reset settings of the indexes']);
+
+    $services->set(MeilisearchKeyListCommand::class)
+        ->args([service('meilisearch.key_manager')])
+        ->tag('console.command', ['command' => 'meilisearch:key:list|meili:key:list', 'description' => 'List the API keys']);
+
+    $services->set(MeilisearchKeyCreateCommand::class)
+        ->args([
+            service('meilisearch.manager'),
+            service('meilisearch.key_manager'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:key:create|meili:key:create', 'description' => 'Create an API key']);
+
+    $services->set(MeilisearchKeyUpdateCommand::class)
+        ->args([service('meilisearch.key_manager')])
+        ->tag('console.command', ['command' => 'meilisearch:key:update|meili:key:update', 'description' => 'Update an API key name or description']);
+
+    $services->set(MeilisearchKeyDeleteCommand::class)
+        ->args([service('meilisearch.key_manager')])
+        ->tag('console.command', ['command' => 'meilisearch:key:delete|meili:key:delete', 'description' => 'Delete an API key']);
 
     $services->set(MeilisearchStatsCommand::class)
         ->args([

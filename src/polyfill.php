@@ -320,6 +320,254 @@ namespace Meilisearch\Contracts {
             }
         }
     }
+
+    if (!class_exists(KeyAction::class)) {
+        enum KeyAction: string
+        {
+            case Any = '*';
+            case Search = 'search';
+            case DocumentsAny = 'documents.*';
+            case DocumentsAdd = 'documents.add';
+            case DocumentsGet = 'documents.get';
+            case DocumentsDelete = 'documents.delete';
+            case IndexesAny = 'indexes.*';
+            case IndexesCreate = 'indexes.create';
+            case IndexesGet = 'indexes.get';
+            case IndexesUpdate = 'indexes.update';
+            case IndexesDelete = 'indexes.delete';
+            case IndexesSwap = 'indexes.swap';
+            case IndexesCompact = 'indexes.compact';
+            case TasksAny = 'tasks.*';
+            case TasksCancel = 'tasks.cancel';
+            case TasksDelete = 'tasks.delete';
+            case TasksGet = 'tasks.get';
+            case TasksCompact = 'tasks.compact';
+            case SettingsAny = 'settings.*';
+            case SettingsGet = 'settings.get';
+            case SettingsUpdate = 'settings.update';
+            case StatsAny = 'stats.*';
+            case StatsGet = 'stats.get';
+            case MetricsAny = 'metrics.*';
+            case MetricsGet = 'metrics.get';
+            case DumpsAny = 'dumps.*';
+            case DumpsCreate = 'dumps.create';
+            case SnapshotsAny = 'snapshots.*';
+            case SnapshotsCreate = 'snapshots.create';
+            case Version = 'version';
+            case KeysCreate = 'keys.create';
+            case KeysGet = 'keys.get';
+            case KeysUpdate = 'keys.update';
+            case KeysDelete = 'keys.delete';
+            case ExperimentalGet = 'experimental.get';
+            case ExperimentalUpdate = 'experimental.update';
+            case Export = 'export';
+            case NetworkGet = 'network.get';
+            case NetworkUpdate = 'network.update';
+            case ChatCompletions = 'chatCompletions';
+            case ChatsAny = 'chats.*';
+            case ChatsGet = 'chats.get';
+            case ChatsDelete = 'chats.delete';
+            case ChatsSettingsAny = 'chatsSettings.*';
+            case ChatsSettingsGet = 'chatsSettings.get';
+            case ChatsSettingsUpdate = 'chatsSettings.update';
+            case GetAny = '*.get';
+            case WebhooksAny = 'webhooks.*';
+            case WebhooksGet = 'webhooks.get';
+            case WebhooksCreate = 'webhooks.create';
+            case WebhooksUpdate = 'webhooks.update';
+            case WebhooksDelete = 'webhooks.delete';
+            case FieldsPost = 'fields.post';
+            case DynamicSearchRulesAny = 'dynamicSearchRules.*';
+            case DynamicSearchRulesGet = 'dynamicSearchRules.get';
+            case DynamicSearchRulesCreate = 'dynamicSearchRules.create';
+            case DynamicSearchRulesUpdate = 'dynamicSearchRules.update';
+            case DynamicSearchRulesDelete = 'dynamicSearchRules.delete';
+        }
+    }
+
+    if (!class_exists(Key::class)) {
+        final class Key
+        {
+            /**
+             * @param non-empty-string       $uid
+             * @param non-empty-string       $key
+             * @param list<KeyAction>        $actions
+             * @param list<non-empty-string> $indexes
+             * @param non-empty-string|null  $name
+             * @param non-empty-string|null  $description
+             */
+            public function __construct(
+                private readonly string $uid,
+                private readonly string $key,
+                private readonly array $actions,
+                private readonly array $indexes,
+                private readonly ?string $name,
+                private readonly ?string $description,
+                private readonly ?\DateTimeInterface $expiresAt,
+                private readonly ?\DateTimeInterface $createdAt,
+                private readonly ?\DateTimeInterface $updatedAt,
+            ) {
+            }
+
+            public function getUid(): string
+            {
+                return $this->uid;
+            }
+
+            public function getKey(): string
+            {
+                return $this->key;
+            }
+
+            /**
+             * @return list<KeyAction>
+             */
+            public function getActions(): array
+            {
+                return $this->actions;
+            }
+
+            /**
+             * @return list<non-empty-string>
+             */
+            public function getIndexes(): array
+            {
+                return $this->indexes;
+            }
+
+            public function getName(): ?string
+            {
+                return $this->name;
+            }
+
+            public function getDescription(): ?string
+            {
+                return $this->description;
+            }
+
+            public function getExpiresAt(): ?\DateTimeInterface
+            {
+                return $this->expiresAt;
+            }
+
+            public function getCreatedAt(): ?\DateTimeInterface
+            {
+                return $this->createdAt;
+            }
+
+            public function getUpdatedAt(): ?\DateTimeInterface
+            {
+                return $this->updatedAt;
+            }
+
+            /**
+             * @param array{
+             *     uid: non-empty-string,
+             *     key: non-empty-string,
+             *     actions: list<non-empty-string>,
+             *     indexes: list<non-empty-string>,
+             *     name?: non-empty-string|null,
+             *     description?: non-empty-string|null,
+             *     expiresAt?: non-empty-string|null,
+             *     createdAt: non-empty-string,
+             *     updatedAt: non-empty-string
+             * } $data
+             */
+            public static function fromArray(array $data): self
+            {
+                return new self(
+                    $data['uid'],
+                    $data['key'],
+                    array_map(static fn (string $action) => KeyAction::from($action), $data['actions']),
+                    $data['indexes'],
+                    $data['name'] ?? null,
+                    $data['description'] ?? null,
+                    isset($data['expiresAt']) ? new \DateTimeImmutable($data['expiresAt']) : null,
+                    new \DateTimeImmutable($data['createdAt']),
+                    new \DateTimeImmutable($data['updatedAt']),
+                );
+            }
+        }
+    }
+
+    if (!class_exists(CreateKeyQuery::class)) {
+        final class CreateKeyQuery
+        {
+            /**
+             * @param list<KeyAction>        $actions
+             * @param list<non-empty-string> $indexes
+             * @param non-empty-string|null  $name
+             * @param non-empty-string|null  $description
+             * @param non-empty-string|null  $uid
+             */
+            public function __construct(
+                private readonly array $actions,
+                private readonly array $indexes,
+                private readonly ?string $name = null,
+                private readonly ?string $description = null,
+                private readonly ?string $uid = null,
+                private readonly ?\DateTimeImmutable $expiresAt = null,
+            ) {
+            }
+
+            /**
+             * @return array{
+             *     actions: list<non-empty-string>,
+             *     indexes: list<non-empty-string>,
+             *     description: non-empty-string|null,
+             *     name: non-empty-string|null,
+             *     expiresAt: non-empty-string|null,
+             *     uid?: non-empty-string
+             * }
+             */
+            public function toArray(): array
+            {
+                $payload = [
+                    'actions' => array_column($this->actions, 'value'),
+                    'indexes' => $this->indexes,
+                    'description' => $this->description,
+                    'name' => $this->name,
+                    // Converted rather than relabelled: the `Z` is a literal, so an expiry carrying
+                    // an offset would otherwise name a moment that much later than it was given.
+                    'expiresAt' => $this->expiresAt?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.vu\Z'),
+                ];
+
+                if (null !== $this->uid) {
+                    $payload['uid'] = $this->uid;
+                }
+
+                return $payload;
+            }
+        }
+    }
+
+    if (!class_exists(UpdateKeyQuery::class)) {
+        final class UpdateKeyQuery
+        {
+            /**
+             * @param non-empty-string      $keyOrUid
+             * @param non-empty-string|null $name
+             * @param non-empty-string|null $description
+             */
+            public function __construct(
+                public readonly string $keyOrUid,
+                private readonly ?string $name = null,
+                private readonly ?string $description = null,
+            ) {
+            }
+
+            /**
+             * @return array{name: non-empty-string|null, description: non-empty-string|null}
+             */
+            public function toArray(): array
+            {
+                return [
+                    'name' => $this->name,
+                    'description' => $this->description,
+                ];
+            }
+        }
+    }
 }
 
 namespace Meilisearch\Contracts\TaskDetails {
