@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Meilisearch\Bundle\Command;
+
+use Meilisearch\Bundle\KeyManager;
+use Meilisearch\Contracts\UpdateKeyQuery;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputArgument;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+#[AsCommand(name: 'meilisearch:key:update', description: 'Update an API key name or description', aliases: ['meili:key:update'])]
+final class MeilisearchKeyUpdateCommand extends Command
+{
+    public function __construct(private readonly KeyManager $keys)
+    {
+        parent::__construct();
+    }
+
+    protected function configure(): void
+    {
+        $this
+            ->addArgument('key', InputArgument::REQUIRED, 'The uid or key of an existing API key')
+            ->addOption('name', null, InputOption::VALUE_OPTIONAL, 'A new name')
+            ->addOption('description', null, InputOption::VALUE_OPTIONAL, 'A new description');
+    }
+
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        $io = new SymfonyStyle($input, $output);
+        $keyOrUid = $input->getArgument('key');
+
+        if (!\is_string($keyOrUid) || '' === $keyOrUid) {
+            $io->error('A key uid is required.');
+
+            return Command::INVALID;
+        }
+
+        $name = $input->getOption('name');
+        $description = $input->getOption('description');
+
+        // Only name and description are updatable, so with neither there is nothing to send.
+        if (!\is_string($name) && !\is_string($description)) {
+            $io->error('Give --name or --description.');
+
+            return Command::INVALID;
+        }
+
+        $key = $this->keys->update(new UpdateKeyQuery(
+            $keyOrUid,
+            \is_string($name) && '' !== $name ? $name : null,
+            \is_string($description) && '' !== $description ? $description : null,
+        ));
+
+        $io->success(\sprintf('Updated key %s.', $key->getUid()));
+
+        return Command::SUCCESS;
+    }
+}

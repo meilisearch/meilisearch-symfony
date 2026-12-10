@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Meilisearch\Bundle\Tests\Unit\Command;
+
+use Meilisearch\Bundle\Collection;
+use Meilisearch\Bundle\Command\MeilisearchKeyCreateCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyDeleteCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyListCommand;
+use Meilisearch\Bundle\Command\MeilisearchKeyUpdateCommand;
+use Meilisearch\Bundle\KeyManager;
+use Meilisearch\Bundle\SearchManagerInterface;
+use Meilisearch\Client;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
+use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Psr18Client;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+/**
+ * These drive a real `Client` over a mocked transport, so they run against whichever
+ * meilisearch-php the job installed and the compatibility layer is exercised either way.
+ */
+final class MeilisearchKeyCommandsTest extends TestCase
+{
+    private const CONFIGURED_INDICES = [
+        ['name' => 'posts', 'prefixed_name' => 'app_posts', 'class' => \stdClass::class],
+        ['name' => 'products', 'prefixed_name' => 'app_products', 'class' => \stdClass::class],
+    ];
+
+    /**
+     * @var list<array{method: string, url: string, body: string}>
+     */
+    private array $requests = [];
+
+    public function testTheListingNamesEveryKey(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:list']);
+
+        $display = $tester->getDisplay();
+
+        self::assertSame(0, $tester->getStatusCode(), $display);
+        self::assertStringContainsString('Default Search', $display);
+        self::assertStringContainsString('search', $display);
+        self::assertStringContainsString('never', $display, 'a key with no expiry says so rather than showing an empty cell');
+    }
+
+    public function testCreateScopesTheKeyToThePrefixedIndexNames(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:create',
+            '--actions' => 'search',
+            '--indices' => 'posts,products',
+            '--name' => 'Frontend search',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('POST', 'http://meilisearch.test/keys'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame(['app_posts', 'app_products'], $payload['indexes'], 'the prefix is the step this command exists to get right');
+        self::assertSame(['search'], $payload['actions']);
+        self::assertSame('Frontend search', $payload['name']);
+    }
+
+    public function testTheCreatedKeyIsPrintedWithTheWarningThatItIsShownOnce(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search', '--indices' => 'posts']);
+
+        $display = $tester->getDisplay();
+
+        self::assertStringContainsString('9a1c0000-0000-4000-8000-000000000002', $display);
+        self::assertStringContainsString('only time the key is shown', $display);
+    }
+
+    public function testAKeyWithoutAnExpiryIsCalledOut(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search', '--indices' => 'posts']);
+
+        self::assertStringContainsString('never expires', $tester->getDisplay());
+    }
+
+    public function testAnUnknownActionIsRefusedBeforeAnyRequestIsSent(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'serch', '--indices' => 'posts']);
+
+        self::assertSame(2, $tester->getStatusCode());
+        self::assertSame([], $this->requests, 'a typo must not reach the server');
+    }
+
+    public function testCreateWithoutActionsIsRefused(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--indices' => 'posts']);
+
+        self::assertSame(2, $tester->getStatusCode());
+        self::assertSame([], $this->requests);
+    }
+
+    public function testUpdateSendsOnlyTheFieldsThatCanBeUpdated(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:update',
+            'key' => '7f8e0000-0000-4000-8000-000000000001',
+            '--name' => 'Renamed',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('PATCH', 'http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame(['name' => 'Renamed', 'description' => null], $payload);
+    }
+
+    public function testUpdateWithNothingToChangeIsRefused(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:update', 'key' => '7f8e0000-0000-4000-8000-000000000001']);
+
+        self::assertSame(2, $tester->getStatusCode());
+        self::assertSame([], $this->requests);
+    }
+
+    public function testDeleteRemovesTheKey(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:delete', 'key' => '7f8e0000-0000-4000-8000-000000000001']);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame('DELETE', $this->requests[0]['method']);
+    }
+
+    private function requestBodyFor(string $method, string $url): string
+    {
+        foreach ($this->requests as $request) {
+            if ($request['method'] === $method && $request['url'] === $url) {
+                return $request['body'];
+            }
+        }
+
+        self::fail(\sprintf('No "%s %s" request was sent.', $method, $url));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function key(string $uid, string $name, ?string $expiresAt = null): array
+    {
+        return [
+            'uid' => $uid,
+            'key' => $uid,
+            'name' => $name,
+            'description' => null,
+            'actions' => ['search'],
+            'indexes' => ['*'],
+            'expiresAt' => $expiresAt,
+            'createdAt' => '2026-01-01T00:00:00Z',
+            'updatedAt' => '2026-01-01T00:00:00Z',
+        ];
+    }
+
+    private function createApplicationTester(): ApplicationTester
+    {
+        $this->requests = [];
+
+        $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $this->requests[] = ['method' => $method, 'url' => $url, 'body' => (string) ($options['body'] ?? '')];
+
+            // The client spells the collection URL with a trailing slash.
+            return match ($method.' '.rtrim($url, '/')) {
+                'GET http://meilisearch.test/keys' => new MockResponse(json_encode([
+                    'results' => [self::key('7f8e0000-0000-4000-8000-000000000001', 'Default Search')],
+                    'offset' => 0,
+                    'limit' => 20,
+                    'total' => 1,
+                ], \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]),
+                'POST http://meilisearch.test/keys' => new MockResponse(json_encode(
+                    self::key('9a1c0000-0000-4000-8000-000000000002', 'Frontend search'),
+                    \JSON_THROW_ON_ERROR,
+                ), ['http_code' => 201, 'response_headers' => ['content-type' => 'application/json']]),
+                'PATCH http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse(json_encode(
+                    self::key('7f8e0000-0000-4000-8000-000000000001', 'Renamed'),
+                    \JSON_THROW_ON_ERROR,
+                ), ['response_headers' => ['content-type' => 'application/json']]),
+                'DELETE http://meilisearch.test/keys/7f8e0000-0000-4000-8000-000000000001' => new MockResponse('', ['http_code' => 204]),
+                default => throw new \LogicException(\sprintf('Unexpected request "%s %s".', $method, $url)),
+            };
+        });
+
+        $searchManager = $this->createStub(SearchManagerInterface::class);
+        $searchManager->method('getConfiguration')->willReturn(new Collection([
+            'prefix' => 'app_',
+            'indices' => self::CONFIGURED_INDICES,
+        ]));
+
+        $keys = new KeyManager(new Client('http://meilisearch.test', 'masterKey', new Psr18Client($httpClient)));
+
+        $application = new Application();
+        $application->setAutoExit(false);
+        $application->setCommandLoader(new FactoryCommandLoader([
+            'meilisearch:key:list' => static fn () => new MeilisearchKeyListCommand($keys),
+            'meilisearch:key:create' => static fn () => new MeilisearchKeyCreateCommand($searchManager, $keys),
+            'meilisearch:key:update' => static fn () => new MeilisearchKeyUpdateCommand($keys),
+            'meilisearch:key:delete' => static fn () => new MeilisearchKeyDeleteCommand($keys),
+        ]));
+
+        return new ApplicationTester($application);
+    }
+}
