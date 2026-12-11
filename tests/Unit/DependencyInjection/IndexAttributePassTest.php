@@ -295,6 +295,77 @@ final class IndexAttributePassTest extends TestCase
         self::assertStringContainsString('Fixtures\\Unloadable\\Orphan', implode("\n", $container->getCompiler()->getLog()));
     }
 
+    /**
+     * **A SECOND INCLUDE OF THE SAME FILE IS A FATAL ERROR, AND NO `catch` REACHES IT.**.
+     *
+     * Loading a file's first name declares it and then dies on the second one's absent parent, so
+     * the first name is declared while `class_exists()` threw. Autoloading the second name then
+     * includes the SAME file again and PHP exits on `Cannot redeclare class ...` - which is a fatal,
+     * not a `Throwable`, so the loop's own `catch` never sees it and the build dies with it.
+     *
+     * **IT NEEDS A CLASSMAP, WHICH IS WHY THIS RUNS A SUBPROCESS.** Under PSR-4 only `Sibling`
+     * resolves to that file, so the second include never happens and the suite's own autoloader
+     * cannot reproduce it. And a fatal cannot be asserted in-process: it would take the test runner
+     * with it. The exit status is the assertion.
+     */
+    public function testAFileIsNotIncludedASecondTimeAfterOneOfItsNamesFailedToLoad(): void
+    {
+        $script = \sprintf(
+            <<<'PHP'
+                <?php
+
+                use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+                use Meilisearch\Bundle\DependencyInjection\Compiler\IndexAttributePass;
+                use Symfony\Component\DependencyInjection\ContainerBuilder;
+                use Symfony\Component\DependencyInjection\Definition;
+
+                $loader = require %s;
+
+                // THE PRECONDITION: a classmap resolves BOTH names to the one file, which is what
+                // Composer's own classmap does for a file declaring more than one class.
+                $loader->addClassMap([%s => %s]);
+
+                $config = [
+                    'prefix' => '',
+                    'indices' => [],
+                    'class_scoping' => ['enabled' => false, 'attribute' => '_meilisearch_class'],
+                    'attribute_paths' => [%s],
+                ];
+
+                $container = new ContainerBuilder();
+                $container->setParameter('kernel.bundles', ['DoctrineBundle' => DoctrineBundle::class]);
+                $container->setDefinition('doctrine', new Definition(\stdClass::class));
+                $container->setDefinition('meilisearch.manager', new Definition(\stdClass::class, [null, null, null, null, $config]));
+                $container->setDefinition('meilisearch.service', new Definition(\stdClass::class, [null, null, $config]));
+
+                (new IndexAttributePass())->process($container);
+
+                echo 'RETURNED ', json_encode(array_column($container->getDefinition('meilisearch.manager')->getArgument(4)['indices'], 'name')), "\n";
+                echo implode("\n", $container->getCompiler()->getLog()), "\n";
+                PHP,
+            var_export(\dirname(__DIR__, 3).'/vendor/autoload.php', true),
+            var_export(__NAMESPACE__.'\\Fixtures\\ClassMapped\\Orphan', true),
+            var_export(__DIR__.'/Fixtures/ClassMapped/Sibling.php', true),
+            var_export(__DIR__.'/Fixtures/ClassMapped', true),
+        );
+
+        $file = tempnam(sys_get_temp_dir(), 'ms505').'.php';
+        file_put_contents($file, $script);
+
+        try {
+            exec(escapeshellarg(\PHP_BINARY).' '.escapeshellarg($file).' 2>&1', $output, $status);
+        } finally {
+            unlink($file);
+        }
+
+        $printed = implode("\n", $output);
+
+        self::assertSame(0, $status, 'the pass took the process down; a second include of a partly loaded file is a fatal error: '.$printed);
+        self::assertStringContainsString('RETURNED []', $printed, 'the unloadable class declares no index');
+        self::assertStringContainsString('ClassMapped/Sibling.php', $printed, 'and the file it stopped on is still reported rather than skipped in silence');
+        self::assertStringContainsString('Fixtures\\ClassMapped\\AbsentBase', $printed, 'naming what was missing, which is the sibling\'s parent and not the name being autoloaded');
+    }
+
     public function testAPathThatIsNotADirectoryIsReported(): void
     {
         $this->expectException(InvalidArgumentException::class);

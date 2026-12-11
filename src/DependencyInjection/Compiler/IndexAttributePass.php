@@ -143,13 +143,26 @@ final class IndexAttributePass implements CompilerPassInterface
                         $classes[] = $class;
                     }
                 } catch (\Throwable $e) {
-                    $container->log($this, \sprintf('Skipped "%s", which could not be loaded: %s', $class, $e->getMessage()));
+                    // AND NOTHING ELSE FROM THIS FILE IS AUTOLOADED. The include that failed got
+                    // as far as declaring the names ahead of the one that broke, so autoloading a
+                    // later name includes the same file a second time and PHP exits on
+                    // `Cannot redeclare class ...` - a fatal error, which this `catch` cannot
+                    // reach. The loop below collects whatever the partial include did declare.
+                    //
+                    // IT NAMES THE FILE AND THE NAME BEING AUTOLOADED, which is not necessarily
+                    // the broken one: where a file declares several names, it is a later one's
+                    // missing parent that raises. The raised message names the missing symbol,
+                    // which is what a reader needs to find it.
+                    $container->log($this, \sprintf('Stopped loading "%s" after autoloading "%s" raised: %s', $file, $class, $e->getMessage()));
+
+                    break;
                 }
             }
 
             // Only one of the names a file declares resolves to that file through PSR-4, and
             // loading it declares the rest: a name that did not resolve on its own is here once
-            // a sibling has brought the file in.
+            // a sibling has brought the file in. It is also what collects the names a partial
+            // include declared before it failed, which is why it must not autoload.
             foreach ($declared as $class) {
                 if (!isset($loaded[$class]) && class_exists($class, false)) {
                     $classes[] = $class;

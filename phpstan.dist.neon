@@ -11,3 +11,6 @@ parameters:
 		- tests/Unit/DependencyInjection/Fixtures/ServiceSetting
 		# Deliberately unloadable, so that the scan has a load failure to report.
 		- tests/Unit/DependencyInjection/Fixtures/Unloadable
+		# The same, beside a loadable sibling in one file, so that a classmap can reach the second
+		# name and include the file twice.
+		- tests/Unit/DependencyInjection/Fixtures/ClassMapped
