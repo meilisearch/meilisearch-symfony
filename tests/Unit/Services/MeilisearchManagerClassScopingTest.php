@@ -342,6 +342,11 @@ final class MeilisearchManagerClassScopingTest extends TestCase
             ['title = "a"', ['b = 1', 'c = 2']],
             [self::ARTICLE_FILTER, 'title = "a"', ['b = 1', 'c = 2']],
         ];
+
+        yield 'array filter with blank and non-blank operands' => [
+            ['   ', 'title = "a"'],
+            [self::ARTICLE_FILTER, '   ', 'title = "a"'],
+        ];
     }
 
     /**
@@ -363,6 +368,9 @@ final class MeilisearchManagerClassScopingTest extends TestCase
         yield 'empty array' => [[]];
         yield 'empty string' => [''];
         yield 'whitespace string' => ['   '];
+        yield 'whitespace array' => [['   ']];
+        yield 'nested blank array' => [[['   '], '']];
+        yield 'nested empty and whitespace array' => [[[], ' ']];
     }
 
     public function testRemovingByFilterOnTheClassAnIndexWasConfiguredForLeavesTheFilterUntouched(): void

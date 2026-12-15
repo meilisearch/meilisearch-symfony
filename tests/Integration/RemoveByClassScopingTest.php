@@ -103,5 +103,8 @@ final class RemoveByClassScopingTest extends BaseKernelTestCase
         yield 'empty array' => [[]];
         yield 'empty string' => [''];
         yield 'whitespace string' => ['   '];
+        yield 'whitespace array' => [['   ']];
+        yield 'nested blank array' => [[['   '], '']];
+        yield 'nested empty and whitespace array' => [[[], ' ']];
     }
 }

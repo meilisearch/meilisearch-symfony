@@ -228,8 +228,7 @@ final class MeilisearchManager implements SearchManagerInterface
         $this->assertIsSearchable($className);
 
         $classFilter = $this->classFilter($className);
-        // @phpstan-ignore identical.alwaysFalse (runtime guard for untyped callers passing [])
-        $isEmptyFilter = \is_array($filter) ? [] === $filter : '' === trim($filter);
+        $isEmptyFilter = $this->isBlankFilter($filter);
 
         // Scoped to this class's own documents when the index is shared, or the caller's filter
         // would also reach the documents of its siblings. Skip an empty filter so Meilisearch
@@ -241,6 +240,25 @@ final class MeilisearchManager implements SearchManagerInterface
         }
 
         return $this->engine->deleteDocumentsByFilter($this->searchableAs($className), $filter);
+    }
+
+    private function isBlankFilter(mixed $filter): bool
+    {
+        if (\is_string($filter)) {
+            return '' === trim($filter);
+        }
+
+        if (!\is_array($filter)) {
+            return false;
+        }
+
+        foreach ($filter as $operand) {
+            if (!$this->isBlankFilter($operand)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function delete(string $className): Task
