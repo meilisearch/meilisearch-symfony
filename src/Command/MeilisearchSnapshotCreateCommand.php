@@ -31,7 +31,7 @@ final class MeilisearchSnapshotCreateCommand extends Command
             'response-timeout',
             't',
             InputOption::VALUE_REQUIRED,
-            'Timeout (in ms) to get response from the search engine',
+            'Timeout (in ms) to get response from the search engine; real-world snapshots often take longer than the 5000ms default and may need a higher timeout',
             self::DEFAULT_RESPONSE_TIMEOUT
         );
     }
@@ -43,13 +43,25 @@ final class MeilisearchSnapshotCreateCommand extends Command
         $responseTimeout = ((int) $input->getOption('response-timeout')) ?: self::DEFAULT_RESPONSE_TIMEOUT;
 
         try {
-            $task = $this->engine->createSnapshot()->wait($responseTimeout);
+            $enqueued = $this->engine->createSnapshot();
+        } catch (ApiException $e) {
+            $io->error('Cannot create the snapshot: '.$e->getMessage());
+
+            return 1;
+        }
+
+        try {
+            $task = $enqueued->wait($responseTimeout);
         } catch (ApiException $e) {
             $io->error('Cannot create the snapshot: '.$e->getMessage());
 
             return 1;
         } catch (TimeOutException) {
-            $io->warning('Timed out waiting for the snapshot, the task is still running on the server');
+            $io->warning(\sprintf(
+                'Timed out after %dms waiting for snapshot task %d; it is still running on Meilisearch.',
+                $responseTimeout,
+                $enqueued->getTaskUid()
+            ));
 
             return 1;
         }

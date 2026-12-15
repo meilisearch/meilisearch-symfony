@@ -57,14 +57,18 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
     public function testAWaitThatRunsOutSaysTheTaskIsStillRunning(string $noun, \Closure $factory): void
     {
         // The task never leaves `enqueued`, so the wait runs out instead of returning.
-        $tester = $this->tester($factory, static fn (string $method, string $url): MockResponse => self::taskResponse('enqueued'));
+        $tester = $this->tester($factory, static fn (string $method, string $url): MockResponse => self::taskResponse('enqueued', 42));
 
         self::assertSame(1, $tester->execute(['--response-timeout' => '100']));
 
         $display = $tester->getDisplay();
-        // SymfonyStyle wraps a long message, so only the opening fragment is contiguous.
+        $normalized = preg_replace('/\s+/', ' ', $display);
+        self::assertIsString($normalized);
         self::assertStringContainsString('[WARNING]', $display);
-        self::assertStringContainsString('Timed out waiting', $display);
+        self::assertStringContainsString(
+            \sprintf('Timed out after 100ms waiting for %s task 42; it is still running on Meilisearch.', $noun),
+            $normalized
+        );
     }
 
     /**
@@ -106,11 +110,11 @@ final class DumpAndSnapshotFailurePathsTest extends TestCase
         return str_contains($url, '/tasks/');
     }
 
-    private static function taskResponse(string $status): MockResponse
+    private static function taskResponse(string $status, int $taskUid = 1): MockResponse
     {
         $task = [
-            'taskUid' => 1,
-            'uid' => 1,
+            'taskUid' => $taskUid,
+            'uid' => $taskUid,
             'indexUid' => null,
             'status' => $status,
             'type' => 'dumpCreation',
