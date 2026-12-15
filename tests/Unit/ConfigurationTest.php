@@ -118,6 +118,22 @@ final class ConfigurationTest extends KernelTestCase
     }
 
     /**
+     * @param array<mixed> $base
+     * @param array<mixed> $override
+     * @param array<mixed> $expected
+     */
+    #[DataProvider('dataTestSettingsAcrossConfigurationFragments')]
+    public function testALaterFragmentReplacesTheSettingsAnEarlierOneGave(array $base, array $override, array $expected): void
+    {
+        $processed = (new Processor())->processConfiguration(new Configuration(), [
+            self::namedIndexWithSettings($base),
+            self::namedIndexWithSettings($override),
+        ]);
+
+        self::assertSame($expected, $processed['indices']['items']['settings']);
+    }
+
+    /**
      * @return iterable<array{settings: array<mixed>, expectedMessage: string}>
      */
     public static function dataTestInvalidSettings(): iterable
@@ -173,6 +189,10 @@ final class ConfigurationTest extends KernelTestCase
         yield 'a provider standing beside the setting it would provide' => [
             'settings' => ['faceting' => ['_service' => '@App\\Faceting', 'maxValuesPerFacet' => 10]],
             'expectedMessage' => 'The "faceting" setting referencing a SettingsProvider holds "_service" alone',
+        ];
+        yield 'a provider standing beside the pagination setting it would provide' => [
+            'settings' => ['pagination' => ['_service' => '@App\\Pagination', 'maxTotalHits' => 10]],
+            'expectedMessage' => 'The "pagination" setting referencing a SettingsProvider holds "_service" alone',
         ];
         yield 'a nested _service on faceting.sortFacetValuesBy is rejected without advertising _service' => [
             'settings' => ['faceting' => ['sortFacetValuesBy' => ['_service' => '@App\\SortFacetValuesBy']]],
@@ -332,6 +352,23 @@ final class ConfigurationTest extends KernelTestCase
     }
 
     /**
+     * @return iterable<array{base: array<mixed>, override: array<mixed>, expected: array<mixed>}>
+     */
+    public static function dataTestSettingsAcrossConfigurationFragments(): iterable
+    {
+        yield 'a literal replaces the provider an earlier fragment gave' => [
+            'base' => ['pagination' => ['_service' => '@App\\Pagination']],
+            'override' => ['pagination' => ['maxTotalHits' => 10]],
+            'expected' => ['pagination' => ['maxTotalHits' => 10]],
+        ];
+        yield 'the settings a later fragment leaves out are replaced too, not carried over' => [
+            'base' => ['stopWords' => ['the']],
+            'override' => ['pagination' => ['maxTotalHits' => 10]],
+            'expected' => ['pagination' => ['maxTotalHits' => 10]],
+        ];
+    }
+
+    /**
      * @param array<mixed> $settings
      *
      * @return array<mixed>
@@ -346,6 +383,27 @@ final class ConfigurationTest extends KernelTestCase
                         'class' => 'App\Entity\Post',
                         'settings' => $settings,
                     ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * An index under a name rather than in a list. A prototyped array merges the elements that share
+     * a key and appends the ones keyed by position, so only this form reaches the merge.
+     *
+     * @param array<mixed> $settings
+     *
+     * @return array<mixed>
+     */
+    private static function namedIndexWithSettings(array $settings): array
+    {
+        return [
+            'indices' => [
+                'items' => [
+                    'name' => 'items',
+                    'class' => 'App\Entity\Post',
+                    'settings' => $settings,
                 ],
             ],
         ];

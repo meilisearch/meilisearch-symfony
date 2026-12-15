@@ -49,6 +49,8 @@ use function Meilisearch\partial;
  *     lastUpdate: non-empty-string|null,
  *     indexes: array<non-empty-string, IndexStats>
  * }
+ * @phpstan-type Health array{status: non-empty-string}
+ * @phpstan-type Version array{commitSha: string, commitDate: string, pkgVersion: non-empty-string}
  */
 final class Engine
 {
@@ -285,6 +287,30 @@ final class Engine
     public function createSnapshot(): Task
     {
         return $this->wrapTask($this->client->createSnapshot());
+    }
+
+    /**
+     * Get the health of the Meilisearch server.
+     *
+     * @return Health
+     *
+     * @throws ApiException
+     */
+    public function health(): array
+    {
+        return $this->http()->get('/health');
+    }
+
+    /**
+     * Get the version of the Meilisearch server.
+     *
+     * @return Version
+     *
+     * @throws ApiException
+     */
+    public function version(): array
+    {
+        return $this->http()->get('/version');
     }
 
     private function normalizeId(\Stringable|string|int $id): string|int

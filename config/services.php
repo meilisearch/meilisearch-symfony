@@ -7,6 +7,7 @@ use Meilisearch\Bundle\Command\MeilisearchCompactCommand;
 use Meilisearch\Bundle\Command\MeilisearchCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchDeleteCommand;
 use Meilisearch\Bundle\Command\MeilisearchDumpCreateCommand;
+use Meilisearch\Bundle\Command\MeilisearchHealthCommand;
 use Meilisearch\Bundle\Command\MeilisearchImportCommand;
 use Meilisearch\Bundle\Command\MeilisearchResetSettingsCommand;
 use Meilisearch\Bundle\Command\MeilisearchSnapshotCreateCommand;
@@ -127,6 +128,13 @@ return static function (ContainerConfigurator $container) {
     $services->set(MeilisearchDumpCreateCommand::class)
         ->args([service('meilisearch.engine')])
         ->tag('console.command', ['command' => 'meilisearch:dump:create|meili:dump:create', 'description' => 'Create a dump of the Meilisearch instance']);
+
+    $services->set(MeilisearchHealthCommand::class)
+        ->args([
+            service('meilisearch.engine'),
+            abstract_arg('meilisearch url'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:health|meili:health', 'description' => 'Check that the Meilisearch server is available']);
 
     $services->set(MeilisearchSnapshotCreateCommand::class)
         ->args([service('meilisearch.engine')])
