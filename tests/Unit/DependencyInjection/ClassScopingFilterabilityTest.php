@@ -10,7 +10,6 @@ use Meilisearch\Bundle\Tests\Entity\Article;
 use Meilisearch\Bundle\Tests\Entity\Podcast;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -63,15 +62,15 @@ final class ClassScopingFilterabilityTest extends TestCase
         self::assertSame(['filterableAttributes' => ['author', '_meilisearch_class']], $second['settings']);
     }
 
-    public function testDuplicateSettingKeysAcrossSharedIndexConfigurationsThrow(): void
+    public function testDuplicateSettingKeysAcrossSharedIndexConfigurationsCompile(): void
     {
-        $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage('Setting "filterableAttributes" for index "app_shared" is declared by both "Meilisearch\Bundle\Tests\Entity\Post" and "Meilisearch\Bundle\Tests\Entity\Article"');
-
-        $this->indices([
+        [$first, $second] = $this->indices([
             ['name' => 'shared', 'class' => Post::class, 'settings' => ['filterableAttributes' => ['title']]],
             ['name' => 'shared', 'class' => Article::class, 'settings' => ['filterableAttributes' => ['author']]],
         ]);
+
+        self::assertSame(['filterableAttributes' => ['title', '_meilisearch_class']], $first['settings']);
+        self::assertSame(['filterableAttributes' => ['author', '_meilisearch_class']], $second['settings']);
     }
 
     public function testAServiceProvidedListIsLeftAloneForTheSettingsUpdateToMerge(): void

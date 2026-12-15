@@ -167,6 +167,41 @@ final class SettingsUpdaterSharedIndexTest extends TestCase
         ], $this->events);
     }
 
+    public function testCompiledConfigurationPreservesEarlierDeclarationOnDuplicateSettingsWhileAcceptingDistinctLaterSettings(): void
+    {
+        $updater = $this->compiledUpdater([
+            [
+                'name' => 'shared',
+                'class' => Post::class,
+                'settings' => [
+                    'filterableAttributes' => ['title'],
+                    'stopWords' => ['the'],
+                ],
+            ],
+            [
+                'name' => 'shared',
+                'class' => Article::class,
+                'settings' => [
+                    'filterableAttributes' => ['author'],
+                    'searchableAttributes' => ['title', 'body'],
+                ],
+            ],
+        ]);
+
+        $updater->update('app_shared');
+
+        self::assertSame([
+            ['PUT /indexes/app_shared/settings/filterable-attributes', ['title', '_meilisearch_class']],
+            ['PUT /indexes/app_shared/settings/stop-words', ['the']],
+            ['PUT /indexes/app_shared/settings/searchable-attributes', ['title', 'body']],
+        ], $this->sent);
+        self::assertSame([
+            [Post::class, 'app_shared', 'filterableAttributes'],
+            [Post::class, 'app_shared', 'stopWords'],
+            [Article::class, 'app_shared', 'searchableAttributes'],
+        ], $this->events);
+    }
+
     /**
      * @param non-empty-string     $name
      * @param class-string         $class
