@@ -166,13 +166,12 @@ final class MeilisearchExtension extends Extension
     }
 
     /**
-     * Make the scoping attribute filterable on every configuration of a scoped index.
+     * Make the scoping attribute filterable on configurations of a scoped index that declare
+     * filterableAttributes directly.
      *
-     * The engine refuses a filter on an attribute an index has not been told about, so the
-     * attribute has to reach the settings whichever configuration of that index sends them -
-     * SettingsUpdater reads the first one declaring the name, which may be an unscoped one with
-     * no settings at all. Filterable is not scoped: a configuration that opted out still writes
-     * its documents without the attribute, and its own searches stay unfiltered.
+     * Configurations that did not declare filterableAttributes are left untouched so they do not
+     * shadow a sibling's filterableAttributes; SettingsUpdater merges or adds the scoping attribute
+     * when pushing settings.
      *
      * @param array<mixed> $config
      */
@@ -187,8 +186,12 @@ final class MeilisearchExtension extends Extension
         }
 
         foreach ($config['indices'] as $index => $indice) {
+            if (!\array_key_exists('filterableAttributes', $config['indices'][$index]['settings'])) {
+                continue;
+            }
+
             foreach ($scoped[$indice['prefixed_name']] ?? [] as $attribute) {
-                $filterable = $config['indices'][$index]['settings']['filterableAttributes'] ?? [];
+                $filterable = $config['indices'][$index]['settings']['filterableAttributes'];
 
                 // A list a service provides is a Reference until the container is built, so the
                 // attribute cannot join it here: appending beside the reference would be thrown
