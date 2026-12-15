@@ -26,7 +26,14 @@ abstract class IndexCommand extends Command
     protected function getEntitiesFromArgs(InputInterface $input, OutputInterface $output): Collection
     {
         $indices = new Collection($this->searchManager->getConfiguration()->get('indices'));
-        $indexNames = new Collection($this->requestedIndexNames($input));
+        $rawIndices = $input->getOption('indices');
+        $requestedNames = $this->requestedIndexNames($input);
+
+        if (\is_string($rawIndices) && [] === $requestedNames) {
+            throw new \InvalidArgumentException('The "--indices" option cannot be empty.');
+        }
+
+        $indexNames = new Collection($requestedNames);
 
         if (0 === \count($indexNames) && 0 === \count($indices)) {
             $output->writeln(
@@ -46,23 +53,29 @@ abstract class IndexCommand extends Command
     /**
      * The names given to --indices, each carrying the configured prefix.
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     protected function requestedIndexNames(InputInterface $input): array
     {
         $indexList = $input->getOption('indices');
 
-        if (!\is_string($indexList) || '' === $indexList) {
+        if (!\is_string($indexList) || '' === trim($indexList)) {
             return [];
         }
 
+        $items = array_values(array_filter(
+            array_map('trim', explode(',', $indexList)),
+            static fn (string $item): bool => '' !== $item,
+        ));
+
         return array_map(function (string $item): string {
-            // Check if the given index name already contains the prefix
-            if (!str_contains($item, $this->prefix)) {
+            // At the start of the name, not anywhere in it: with the prefix `app_`, the index
+            // `my_app_posts` is configured as `app_my_app_posts` and must still be prefixed.
+            if (!str_starts_with($item, $this->prefix)) {
                 return $this->prefix.$item;
             }
 
             return $item;
-        }, explode(',', $indexList));
+        }, $items);
     }
 }
