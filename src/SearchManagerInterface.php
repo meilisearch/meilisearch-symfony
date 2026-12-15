@@ -70,6 +70,19 @@ interface SearchManagerInterface
     public function clear(string $className): Task;
 
     /**
+     * Remove the documents of a class matching a Meilisearch filter.
+     *
+     * The filter attributes must be in the index's filterableAttributes.
+     *
+     * @param class-string                                                                       $className
+     * @param non-empty-string|non-empty-list<non-empty-string|non-empty-list<non-empty-string>> $filter
+     *
+     * @throws NotSearchableException
+     * @throws ExceptionInterface
+     */
+    public function removeBy(string $className, string|array $filter): Task;
+
+    /**
      * Run several searches in one request, one result per query, in the order given.
      *
      * @param list<SearchQuery> $queries

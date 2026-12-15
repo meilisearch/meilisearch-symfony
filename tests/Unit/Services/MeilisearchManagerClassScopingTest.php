@@ -364,6 +364,88 @@ final class MeilisearchManagerClassScopingTest extends TestCase
     }
 
     /**
+     * @param non-empty-string|non-empty-list<non-empty-string|non-empty-list<non-empty-string>> $filter
+     * @param non-empty-list<non-empty-string|non-empty-list<non-empty-string>>                  $expected
+     */
+    #[DataProvider('provideRemoveByScopedFilters')]
+    public function testRemovingByFilterOnAScopedClassScopesTheFilterToThatClass(string|array $filter, array $expected): void
+    {
+        $this->createManager()->removeBy(Article::class, $filter);
+
+        self::assertSame(['POST /indexes/app_content/documents/delete'], $this->sentRequests);
+        self::assertSame(['filter' => $expected], $this->sentBodies[0]);
+    }
+
+    /**
+     * @return iterable<string, array{non-empty-string|non-empty-list<non-empty-string|non-empty-list<non-empty-string>>, non-empty-list<non-empty-string|non-empty-list<non-empty-string>>}>
+     */
+    public static function provideRemoveByScopedFilters(): iterable
+    {
+        yield 'string filter' => [
+            'title = "a"',
+            [self::ARTICLE_FILTER, 'title = "a"'],
+        ];
+
+        yield 'array filter' => [
+            ['title = "a"', ['b = 1', 'c = 2']],
+            [self::ARTICLE_FILTER, 'title = "a"', ['b = 1', 'c = 2']],
+        ];
+
+        yield 'array filter with blank and non-blank operands' => [
+            ['   ', 'title = "a"'],
+            [self::ARTICLE_FILTER, '   ', 'title = "a"'],
+        ];
+
+        yield 'string filter containing unicode whitespace' => [
+            "title = \"\u{00A0}\"",
+            [self::ARTICLE_FILTER, "title = \"\u{00A0}\""],
+        ];
+    }
+
+    /**
+     * @param string|array<mixed> $filter
+     */
+    #[DataProvider('provideEmptyRemoveByFilters')]
+    public function testRemovingByAnEmptyFilterOnAScopedClassDoesNotPrependTheClassFilter(string|array $filter): void
+    {
+        $this->createManager()->removeBy(Article::class, $filter);
+
+        self::assertSame(['filter' => $filter], $this->sentBodies[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string|array<mixed>}>
+     */
+    public static function provideEmptyRemoveByFilters(): iterable
+    {
+        yield 'empty array' => [[]];
+        yield 'empty string' => [''];
+        yield 'whitespace string' => ['   '];
+        yield 'whitespace array' => [['   ']];
+        yield 'nested blank array' => [[['   '], '']];
+        yield 'nested empty and whitespace array' => [[[], ' ']];
+        yield 'unicode whitespace string' => ["\u{00A0}"];
+        yield 'unicode whitespace array' => [["\u{00A0}"]];
+        yield 'nested unicode blank array' => [[["\u{00A0}"], '']];
+    }
+
+    public function testRemovingByFilterOnTheClassAnIndexWasConfiguredForLeavesTheFilterUntouched(): void
+    {
+        $this->createManager()->removeBy(ContentItem::class, 'title = "a"');
+
+        self::assertSame(['POST /indexes/app_content/documents/delete'], $this->sentRequests);
+        self::assertSame(['filter' => 'title = "a"'], $this->sentBodies[0]);
+    }
+
+    public function testRemovingByFilterOnAnUnscopedClassLeavesTheFilterUntouched(): void
+    {
+        $this->createManager()->removeBy(Post::class, 'title = "a"');
+
+        self::assertSame(['POST /indexes/app_posts/documents/delete'], $this->sentRequests);
+        self::assertSame(['filter' => 'title = "a"'], $this->sentBodies[0]);
+    }
+
+    /**
      * @param list<array<string, mixed>>|null $indices
      */
     private function createManager(?array $indices = null, int $batchSize = 100): MeilisearchManager

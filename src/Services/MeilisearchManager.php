@@ -222,6 +222,47 @@ final class MeilisearchManager implements SearchManagerInterface
         return $this->engine->delete($indexName);
     }
 
+    /**
+     * @param non-empty-string|non-empty-list<non-empty-string|non-empty-list<non-empty-string>> $filter
+     */
+    public function removeBy(string $className, string|array $filter): Task
+    {
+        $this->assertIsSearchable($className);
+
+        $classFilter = $this->classFilter($className);
+        $isEmptyFilter = $this->isBlankFilter($filter);
+
+        // Scoped to this class's own documents when the index is shared, or the caller's filter
+        // would also reach the documents of its siblings. Skip an empty filter so Meilisearch
+        // rejects it consistently instead of turning it into a filter matching all of $className.
+        if (!$isEmptyFilter && null !== $classFilter && !$this->ownsItsIndex($className)) {
+            // Spread rather than nest: a nested array is an OR GROUP, so wrapping the caller's
+            // array would turn their AND into an OR.
+            $filter = \is_array($filter) ? [$classFilter, ...$filter] : [$classFilter, $filter];
+        }
+
+        return $this->engine->deleteDocumentsByFilter($this->searchableAs($className), $filter);
+    }
+
+    private function isBlankFilter(mixed $filter): bool
+    {
+        if (\is_string($filter)) {
+            return 1 === preg_match('/^\s*$/u', $filter);
+        }
+
+        if (!\is_array($filter)) {
+            return false;
+        }
+
+        foreach ($filter as $operand) {
+            if (!$this->isBlankFilter($operand)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public function delete(string $className): Task
     {
         $this->assertIsSearchable($className);
