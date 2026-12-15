@@ -51,10 +51,15 @@ final class SettingsUpdater
         // answers here. Every configuration of the index is asked, because the one carrying the
         // settings is not necessarily the one that is scoped.
         $scoping = [];
+        $scopingOwner = null;
 
         foreach ($indices as $other) {
             if ($other['prefixed_name'] === $indice && null !== ($other['class_scoping_attribute'] ?? null)) {
-                $scoping[] = $other['class_scoping_attribute'];
+                if (!\in_array($other['class_scoping_attribute'], $scoping, true)) {
+                    $scoping[] = $other['class_scoping_attribute'];
+                }
+
+                $scopingOwner ??= $other['class'];
             }
         }
 
@@ -79,6 +84,11 @@ final class SettingsUpdater
                 $settings[$variable] = $value;
                 $owners[$variable] = $other['class'];
             }
+        }
+
+        if (null !== $scopingOwner && !\array_key_exists('filterableAttributes', $settings)) {
+            $settings['filterableAttributes'] = $scoping;
+            $owners['filterableAttributes'] = $scopingOwner;
         }
 
         if ([] === $settings) {

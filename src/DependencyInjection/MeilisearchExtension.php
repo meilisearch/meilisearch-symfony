@@ -9,6 +9,7 @@ use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\MeilisearchBundle;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Services\UnixTimestampNormalizer;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -47,6 +48,7 @@ final class MeilisearchExtension extends Extension
             $config['indices'][$index]['class_scoping_attribute'] = $this->resolveClassScoping($config, $index);
         }
 
+        $this->validateSharedIndexSettings($config['indices']);
         $this->shareClassScopingFilterability($config);
 
         $doctrineEnabled = \array_key_exists('DoctrineBundle', $container->getParameter('kernel.bundles'));
@@ -162,13 +164,34 @@ final class MeilisearchExtension extends Extension
     }
 
     /**
-     * Make the scoping attribute filterable on every configuration of a scoped index.
+     * Fail fast when two configurations sharing a physical index declare the same setting key.
      *
-     * The engine refuses a filter on an attribute an index has not been told about, so the
-     * attribute has to reach the settings whichever configuration of that index sends them -
-     * SettingsUpdater reads the first one declaring the name, which may be an unscoped one with
-     * no settings at all. Filterable is not scoped: a configuration that opted out still writes
-     * its documents without the attribute, and its own searches stay unfiltered.
+     * @param array<array<mixed>> $indices
+     */
+    private function validateSharedIndexSettings(array $indices): void
+    {
+        $declared = [];
+
+        foreach ($indices as $indice) {
+            $prefixedName = $indice['prefixed_name'];
+
+            foreach (array_keys($indice['settings']) as $setting) {
+                if (isset($declared[$prefixedName][$setting])) {
+                    throw new InvalidConfigurationException(\sprintf('Setting "%s" for index "%s" is declared by both "%s" and "%s". Declare each setting on only one configuration of a shared index.', $setting, $prefixedName, $declared[$prefixedName][$setting], $indice['class']));
+                }
+
+                $declared[$prefixedName][$setting] = $indice['class'];
+            }
+        }
+    }
+
+    /**
+     * Make the scoping attribute filterable on configurations of a scoped index that declare
+     * filterableAttributes directly.
+     *
+     * Configurations that did not declare filterableAttributes are left untouched so they neither
+     * shadow a sibling's filterableAttributes nor trigger duplicate-setting conflicts;
+     * SettingsUpdater merges or adds the scoping attribute when pushing settings.
      *
      * @param array<mixed> $config
      */
@@ -183,8 +206,12 @@ final class MeilisearchExtension extends Extension
         }
 
         foreach ($config['indices'] as $index => $indice) {
+            if (!\array_key_exists('filterableAttributes', $config['indices'][$index]['settings'])) {
+                continue;
+            }
+
             foreach ($scoped[$indice['prefixed_name']] ?? [] as $attribute) {
-                $filterable = $config['indices'][$index]['settings']['filterableAttributes'] ?? [];
+                $filterable = $config['indices'][$index]['settings']['filterableAttributes'];
 
                 // A list a service provides is a Reference until the container is built, so the
                 // attribute cannot join it here: appending beside the reference would be thrown
