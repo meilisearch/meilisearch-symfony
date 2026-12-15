@@ -12,6 +12,7 @@ use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Bundle\Services\SettingsUpdater;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Client;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
@@ -63,6 +64,20 @@ final class MeilisearchImportCommandTest extends TestCase
             'PUT /indexes/_tmp_app_posts/settings/stop-words',
             'GET /tasks/2',
         ], $this->sentRequests);
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    #[TestWith([' , '])]
+    public function testAnEmptyIndicesOptionIsRejectedBeforeAnyRequestIsSent(string $indices): void
+    {
+        $applicationTester = $this->createApplicationTester();
+        $exitCode = $applicationTester->run(['command' => 'meilisearch:import', '--indices' => $indices]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame([], $this->sentRequests);
+        self::assertStringContainsString('--indices', $applicationTester->getDisplay());
+        self::assertStringNotContainsString('Done!', $applicationTester->getDisplay());
     }
 
     private function createApplicationTester(): ApplicationTester

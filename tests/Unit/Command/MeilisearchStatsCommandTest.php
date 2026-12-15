@@ -14,6 +14,7 @@ use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Bundle\Tests\Entity\Tag;
 use Meilisearch\Client;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -223,6 +224,23 @@ EOD, $display);
 
 EOD, $display);
         $this->assertStringNotContainsString('app_posts', $display);
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    #[TestWith([' , '])]
+    public function testAnEmptyIndicesOptionIsRejectedBeforeAnyRequestIsSent(string $indices): void
+    {
+        $commandTester = new CommandTester($this->createCommand(self::GLOBAL_STATS));
+
+        try {
+            $commandTester->execute(['--indices' => $indices]);
+            self::fail('Expected an InvalidArgumentException for empty --indices.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('--indices', $e->getMessage());
+        }
+
+        self::assertSame([], $this->requests);
     }
 
     public function testIndexFragmentationRatioOfAnEmptyIndexIsZero(): void

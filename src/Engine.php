@@ -6,11 +6,13 @@ namespace Meilisearch\Bundle;
 
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Client;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Http;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Endpoints\Index;
 use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Exceptions\TimeOutException;
+use Meilisearch\Search\FacetSearchResult;
 
 use function Meilisearch\partial;
 
@@ -49,6 +51,8 @@ use function Meilisearch\partial;
  *     lastUpdate: non-empty-string|null,
  *     indexes: array<non-empty-string, IndexStats>
  * }
+ * @phpstan-type Health array{status: non-empty-string}
+ * @phpstan-type Version array{commitSha: string, commitDate: string, pkgVersion: non-empty-string}
  */
 final class Engine
 {
@@ -219,6 +223,16 @@ final class Engine
     }
 
     /**
+     * Search the values of one facet of an index.
+     *
+     * @throws ApiException
+     */
+    public function facetSearch(string $indexUid, FacetSearchQuery $query): FacetSearchResult
+    {
+        return $this->client->index($indexUid)->facetSearch($query);
+    }
+
+    /**
      * Search the index and returns the number of results.
      *
      * @param array<mixed> $searchParams
@@ -265,6 +279,50 @@ final class Engine
     public function stats(): array
     {
         return $this->http()->get('/stats');
+    }
+
+    /**
+     * Create a dump of the whole instance.
+     *
+     * @throws ApiException
+     */
+    public function createDump(): Task
+    {
+        return $this->wrapTask($this->client->createDump());
+    }
+
+    /**
+     * Create a snapshot of the whole instance.
+     *
+     * @throws ApiException
+     */
+    public function createSnapshot(): Task
+    {
+        return $this->wrapTask($this->client->createSnapshot());
+    }
+
+    /**
+     * Get the health of the Meilisearch server.
+     *
+     * @return Health
+     *
+     * @throws ApiException
+     */
+    public function health(): array
+    {
+        return $this->http()->get('/health');
+    }
+
+    /**
+     * Get the version of the Meilisearch server.
+     *
+     * @return Version
+     *
+     * @throws ApiException
+     */
+    public function version(): array
+    {
+        return $this->http()->get('/version');
     }
 
     private function normalizeId(\Stringable|string|int $id): string|int

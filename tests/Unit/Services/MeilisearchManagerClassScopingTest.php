@@ -17,6 +17,7 @@ use Meilisearch\Bundle\Tests\Entity\Podcast;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Bundle\Tests\Entity\Publishable;
 use Meilisearch\Client;
+use Meilisearch\Contracts\FacetSearchQuery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -105,6 +106,53 @@ final class MeilisearchManagerClassScopingTest extends TestCase
 
         self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter']);
         self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[1]['filter']);
+    }
+
+    public function testFacetSearchIsScopedAndLeavesUnscopedIndexUntouched(): void
+    {
+        $manager = $this->createManager();
+
+        $manager->facetSearch(Article::class, (new FacetSearchQuery())->setFacetName('title'));
+        $manager->facetSearch(Post::class, (new FacetSearchQuery())->setFacetName('title'));
+
+        self::assertSame([self::ARTICLE_FILTER], $this->sentBodies[0]['filter']);
+        self::assertArrayNotHasKey('filter', $this->sentBodies[1]);
+    }
+
+    /**
+     * @param list<non-empty-string|list<non-empty-string>>|null $callerFilter
+     * @param list<non-empty-string|list<non-empty-string>>      $expected
+     */
+    #[DataProvider('provideCallerFacetFilters')]
+    public function testFacetSearchPreservesCallerFiltersWithoutMutatingTheQuery(?array $callerFilter, array $expected): void
+    {
+        $query = (new FacetSearchQuery())->setFacetName('title');
+
+        if (null !== $callerFilter) {
+            $query->setFilter($callerFilter);
+        }
+
+        $before = $query->toArray();
+
+        $this->createManager()->facetSearch(Article::class, $query);
+
+        self::assertSame($expected, $this->sentBodies[0]['filter']);
+        self::assertSame($before, $query->toArray());
+    }
+
+    /**
+     * @return iterable<string, array{list<non-empty-string|list<non-empty-string>>|null, list<non-empty-string|list<non-empty-string>>}>
+     */
+    public static function provideCallerFacetFilters(): iterable
+    {
+        yield 'no filter' => [null, [self::ARTICLE_FILTER]];
+        yield 'empty filter' => [[], [self::ARTICLE_FILTER]];
+
+        // Meilisearch reads the outer array as a conjunction, so appending to it narrows the OR group.
+        yield 'existing filter with nested OR' => [
+            ['genre = pop', ['a = 1', 'b = 2']],
+            ['genre = pop', ['a = 1', 'b = 2'], self::ARTICLE_FILTER],
+        ];
     }
 
     public function testEveryMultiSearchQueryIsScopedByItsOwnClass(): void
@@ -331,6 +379,11 @@ final class MeilisearchManagerClassScopingTest extends TestCase
                     static fn (array $query): array => self::searchResponse($query['indexUid'], $query),
                     $this->sentBodies[array_key_last($this->sentBodies)]['queries'],
                 )],
+                str_ends_with($path, '/facet-search') => [
+                    'facetHits' => [],
+                    'facetQuery' => null,
+                    'processingTimeMs' => 1,
+                ],
                 str_ends_with($path, '/search') => self::searchResponse('app_content', $this->sentBodies[array_key_last($this->sentBodies)]),
                 default => [
                     'taskUid' => 1,

@@ -51,14 +51,47 @@ final class SettingsUpdater
         // answers here. Every configuration of the index is asked, because the one carrying the
         // settings is not necessarily the one that is scoped.
         $scoping = [];
+        $scopingOwner = null;
 
         foreach ($indices as $other) {
             if ($other['prefixed_name'] === $indice && null !== ($other['class_scoping_attribute'] ?? null)) {
-                $scoping[] = $other['class_scoping_attribute'];
+                if (!\in_array($other['class_scoping_attribute'], $scoping, true)) {
+                    $scoping[] = $other['class_scoping_attribute'];
+                }
+
+                $scopingOwner ??= $other['class'];
             }
         }
 
-        if (!\is_array($index['settings'] ?? null) || [] === $index['settings']) {
+        // The settings of EVERY configuration declaring this physical index, unioned, with the
+        // EARLIER declaration winning a key both carry: `firstWhere()` above answers with the first
+        // one whichever configuration the caller was iterating, so every other one was dropped
+        // silently (#468). The owner of each key is kept so the event names the configuration that
+        // actually supplied it.
+        $settings = [];
+        $owners = [];
+
+        foreach ($indices as $other) {
+            if ($other['prefixed_name'] !== $indice || !\is_array($other['settings'] ?? null)) {
+                continue;
+            }
+
+            foreach ($other['settings'] as $variable => $value) {
+                if (\array_key_exists($variable, $settings)) {
+                    continue;
+                }
+
+                $settings[$variable] = $value;
+                $owners[$variable] = $other['class'];
+            }
+        }
+
+        if (null !== $scopingOwner && !\array_key_exists('filterableAttributes', $settings)) {
+            $settings['filterableAttributes'] = $scoping;
+            $owners['filterableAttributes'] = $scopingOwner;
+        }
+
+        if ([] === $settings) {
             return;
         }
 
@@ -66,7 +99,7 @@ final class SettingsUpdater
         $indexInstance = $this->searchClient->index($indexName);
         $responseTimeout = $responseTimeout ?? self::DEFAULT_RESPONSE_TIMEOUT;
 
-        foreach ($index['settings'] as $variable => $value) {
+        foreach ($settings as $variable => $value) {
             $method = \sprintf('update%s', ucfirst($variable));
 
             if (!method_exists($indexInstance, $method)) {
@@ -97,7 +130,7 @@ final class SettingsUpdater
                 throw new TaskException($task->getError()->message);
             }
 
-            $this->eventDispatcher->dispatch(new SettingsUpdatedEvent($index['class'], $indexName, $variable));
+            $this->eventDispatcher->dispatch(new SettingsUpdatedEvent($owners[$variable], $indexName, $variable));
         }
     }
 }

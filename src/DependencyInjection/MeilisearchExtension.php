@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Meilisearch\Bundle\DependencyInjection;
 
 use Meilisearch\Bundle\Attribute\Index as IndexAttribute;
+use Meilisearch\Bundle\Command\MeilisearchHealthCommand;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
 use Meilisearch\Bundle\DependencyInjection\Compiler\IndexAttributePass;
 use Meilisearch\Bundle\Exception\LogicException;
@@ -50,7 +51,7 @@ final class MeilisearchExtension extends Extension
             $config['indices'][$index]['class_scoping_attribute'] = $this->resolveClassScoping($config, $index);
         }
 
-        $this->shareClassScopingFilterability($config);
+        self::shareClassScopingFilterability($config);
 
         $doctrineEnabled = \array_key_exists('DoctrineBundle', $container->getParameter('kernel.bundles'));
         $messengerEnabled = $config['messenger']['enabled'];
@@ -97,6 +98,9 @@ final class MeilisearchExtension extends Extension
                 $definition->addResourceTag(IndexAttributePass::TAG);
             }
         });
+
+        $container->findDefinition(MeilisearchHealthCommand::class)
+            ->replaceArgument(1, $config['url']);
 
         $container->findDefinition('meilisearch.service')
             ->replaceArgument(0, new Reference($config['serializer']))
@@ -174,29 +178,34 @@ final class MeilisearchExtension extends Extension
     }
 
     /**
-     * Make the scoping attribute filterable on every configuration of a scoped index.
+     * Make the scoping attribute filterable on configurations of a scoped index that declare
+     * filterableAttributes directly.
      *
-     * The engine refuses a filter on an attribute an index has not been told about, so the
-     * attribute has to reach the settings whichever configuration of that index sends them -
-     * SettingsUpdater reads the first one declaring the name, which may be an unscoped one with
-     * no settings at all. Filterable is not scoped: a configuration that opted out still writes
-     * its documents without the attribute, and its own searches stay unfiltered.
+     * Configurations that did not declare filterableAttributes are left untouched so they do not
+     * shadow a sibling's filterableAttributes; SettingsUpdater merges or adds the scoping attribute
+     * when pushing settings.
+     *
+     * @internal called by MeilisearchExtension and IndexAttributePass
      *
      * @param array<mixed> $config
      */
-    private function shareClassScopingFilterability(array &$config): void
+    public static function shareClassScopingFilterability(array &$config): void
     {
         $scoped = [];
 
         foreach ($config['indices'] as $indice) {
-            if (null !== $indice['class_scoping_attribute']) {
+            if (null !== ($indice['class_scoping_attribute'] ?? null)) {
                 $scoped[$indice['prefixed_name']][] = $indice['class_scoping_attribute'];
             }
         }
 
         foreach ($config['indices'] as $index => $indice) {
+            if (!\array_key_exists('filterableAttributes', $config['indices'][$index]['settings'] ?? [])) {
+                continue;
+            }
+
             foreach ($scoped[$indice['prefixed_name']] ?? [] as $attribute) {
-                $filterable = $config['indices'][$index]['settings']['filterableAttributes'] ?? [];
+                $filterable = $config['indices'][$index]['settings']['filterableAttributes'];
 
                 // A list a service provides is a Reference until the container is built, so the
                 // attribute cannot join it here: appending beside the reference would be thrown

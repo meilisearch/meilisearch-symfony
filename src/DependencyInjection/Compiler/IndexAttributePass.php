@@ -7,6 +7,7 @@ namespace Meilisearch\Bundle\DependencyInjection\Compiler;
 use Meilisearch\Bundle\Attribute\Index;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
 use Meilisearch\Bundle\DependencyInjection\Configuration;
+use Meilisearch\Bundle\DependencyInjection\MeilisearchExtension;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\SearchableObject;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -56,7 +57,7 @@ final class IndexAttributePass implements CompilerPassInterface
 
         $existing = $this->classesAlreadyConfigured($config);
         $config['indices'] = $this->merge($config, $declared);
-        $this->shareClassScopingFilterability($config);
+        MeilisearchExtension::shareClassScopingFilterability($config);
         $this->registerDataProviders($container, $config, $existing);
 
         $manager->replaceArgument(4, $config);
@@ -344,42 +345,6 @@ final class IndexAttributePass implements CompilerPassInterface
         $definition->addTag('kernel.reset', ['method' => 'reset']);
 
         $container->setDefinition($definitionId, $definition);
-    }
-
-    /**
-     * The scoping attribute has to be filterable, or the engine refuses a filter on it. The
-     * extension does this while loading, which is before an attribute has declared anything, so
-     * an index this pass scopes needs it done again.
-     *
-     * @param array<mixed> $config
-     */
-    private function shareClassScopingFilterability(array &$config): void
-    {
-        $scoped = [];
-
-        foreach ($config['indices'] as $indice) {
-            if (null !== ($indice['class_scoping_attribute'] ?? null)) {
-                $scoped[$indice['prefixed_name']][] = $indice['class_scoping_attribute'];
-            }
-        }
-
-        foreach ($config['indices'] as $index => $indice) {
-            foreach ($scoped[$indice['prefixed_name']] ?? [] as $attribute) {
-                $filterable = $config['indices'][$index]['settings']['filterableAttributes'] ?? [];
-
-                // A provider's list is a Reference until the container is built, so the attribute
-                // cannot join it here; SettingsUpdater merges it once the service answers.
-                if (isset($filterable['_service'])) {
-                    continue;
-                }
-
-                if (!\in_array($attribute, $filterable, true)) {
-                    $filterable[] = $attribute;
-                }
-
-                $config['indices'][$index]['settings']['filterableAttributes'] = $filterable;
-            }
-        }
     }
 
     /**

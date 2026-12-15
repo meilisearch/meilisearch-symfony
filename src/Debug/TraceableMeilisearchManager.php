@@ -7,7 +7,9 @@ namespace Meilisearch\Bundle\Debug;
 use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchManagerInterface;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Task;
+use Meilisearch\Search\FacetSearchResult;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
@@ -101,6 +103,23 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
         );
     }
 
+    public function facetSearch(string $className, FacetSearchQuery $query): FacetSearchResult
+    {
+        $params = $query->toArray();
+        // The facet query is what a facet search looks for, so it belongs in the query column
+        // rather than a second time among the parameters.
+        $facetQuery = $params['facetQuery'] ?? null;
+        unset($params['facetQuery']);
+
+        return $this->trace(
+            __FUNCTION__,
+            fn (): FacetSearchResult => $this->inner->facetSearch($className, $query),
+            $this->indexesOf($className),
+            $facetQuery,
+            $params,
+        );
+    }
+
     public function count(string $className, string $query = '', array $searchParams = []): int
     {
         return $this->trace(
@@ -128,7 +147,7 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
     }
 
     /**
-     * @template T of SearchResults<object>|Task|int|array<mixed>
+     * @template T of SearchResults<object>|Task|FacetSearchResult|int|array<mixed>
      *
      * @param callable(): T        $call
      * @param list<string>         $indexes
@@ -200,12 +219,16 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
      * A short description rather than the result itself: a panel holding every hit of every search
      * is a second copy of the response in the profiler's storage.
      *
-     * @param SearchResults<object>|Task|int|array<mixed> $result
+     * @param SearchResults<object>|Task|FacetSearchResult|int|array<mixed> $result
      */
-    private function describe(SearchResults|Task|int|array $result): string
+    private function describe(SearchResults|Task|FacetSearchResult|int|array $result): string
     {
         if ($result instanceof SearchResults) {
             return \sprintf('%d hit(s)', $result->getHitsCount());
+        }
+
+        if ($result instanceof FacetSearchResult) {
+            return \sprintf('%d facet hit(s)', $result->count());
         }
 
         if ($result instanceof Task) {
