@@ -12,7 +12,9 @@ use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Bundle\Tests\Entity\Image;
 use Meilisearch\Bundle\Tests\Entity\Movie;
 use Meilisearch\Bundle\Tests\Entity\Post;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Task;
+use Meilisearch\Search\FacetSearchResult;
 use PHPUnit\Framework\TestCase;
 
 final class TraceableMeilisearchManagerTest extends TestCase
@@ -185,6 +187,29 @@ final class TraceableMeilisearchManagerTest extends TestCase
         self::assertSame(['limit' => 10], $calls[0]['params']);
         // Counting the keys of the response body would report its shape, not what it matched.
         self::assertSame('2 hit(s)', $calls[0]['result']);
+    }
+
+    public function testAFacetSearchIsRecordedByTheValuesItMatched(): void
+    {
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->method('facetSearch')->willReturn(new FacetSearchResult([
+            'facetHits' => [['value' => 'romance', 'count' => 3], ['value' => 'romantic comedy', 'count' => 1]],
+            'facetQuery' => 'rom',
+            'processingTimeMs' => 1,
+        ]));
+
+        $manager = new TraceableMeilisearchManager($inner);
+        $manager->facetSearch(Movie::class, (new FacetSearchQuery())->setFacetName('genre')->setFacetQuery('rom'));
+
+        $calls = $manager->getCalls();
+
+        self::assertSame('facetSearch', $calls[0]['method']);
+        self::assertSame(['movies'], $calls[0]['indexes']);
+        self::assertSame('rom', $calls[0]['query']);
+        self::assertSame(['facetName' => 'genre'], $calls[0]['params']);
+        self::assertSame('2 facet hit(s)', $calls[0]['result']);
     }
 
     public function testAnEntityThatIsNotIndexedIsNotNamed(): void
