@@ -427,6 +427,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -457,6 +458,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -493,6 +495,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -593,6 +596,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -644,6 +648,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -696,6 +701,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -748,6 +754,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -775,6 +782,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'acme.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -805,6 +813,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -860,6 +869,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',
@@ -903,6 +913,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
                     'attribute' => '_meilisearch_class',

@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\DependencyInjection;
 
+use Meilisearch\Bundle\Attribute\Index as IndexAttribute;
 use Meilisearch\Bundle\Command\MeilisearchHealthCommand;
 use Meilisearch\Bundle\DataProvider\OrmEntityProvider;
+use Meilisearch\Bundle\DependencyInjection\Compiler\IndexAttributePass;
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\MeilisearchBundle;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Services\UnixTimestampNormalizer;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -48,7 +51,7 @@ final class MeilisearchExtension extends Extension
             $config['indices'][$index]['class_scoping_attribute'] = $this->resolveClassScoping($config, $index);
         }
 
-        $this->shareClassScopingFilterability($config);
+        self::shareClassScopingFilterability($config);
 
         $doctrineEnabled = \array_key_exists('DoctrineBundle', $container->getParameter('kernel.bundles'));
         $messengerEnabled = $config['messenger']['enabled'];
@@ -86,6 +89,15 @@ final class MeilisearchExtension extends Extension
             ->replaceArgument(1, $config['api_key'])
             ->replaceArgument(2, new Reference($config['http_client'], ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
             ->replaceArgument(4, [MeilisearchBundle::qualifiedVersion()]);
+
+        // Resource tags let a class that is NOT a service carry one - an entity, typically. The call
+        // is guarded, and the `attribute_paths` scan covers a container that does not offer them.
+        $container->registerAttributeForAutoconfiguration(IndexAttribute::class, static function (ChildDefinition $definition): void {
+            // @phpstan-ignore function.alreadyNarrowedType (not every supported Symfony has resource tags)
+            if (method_exists($definition, 'addResourceTag')) {
+                $definition->addResourceTag(IndexAttributePass::TAG);
+            }
+        });
 
         $container->findDefinition(MeilisearchHealthCommand::class)
             ->replaceArgument(1, $config['url']);
@@ -173,20 +185,22 @@ final class MeilisearchExtension extends Extension
      * shadow a sibling's filterableAttributes; SettingsUpdater merges or adds the scoping attribute
      * when pushing settings.
      *
+     * @internal called by MeilisearchExtension and IndexAttributePass
+     *
      * @param array<mixed> $config
      */
-    private function shareClassScopingFilterability(array &$config): void
+    public static function shareClassScopingFilterability(array &$config): void
     {
         $scoped = [];
 
         foreach ($config['indices'] as $indice) {
-            if (null !== $indice['class_scoping_attribute']) {
+            if (null !== ($indice['class_scoping_attribute'] ?? null)) {
                 $scoped[$indice['prefixed_name']][] = $indice['class_scoping_attribute'];
             }
         }
 
         foreach ($config['indices'] as $index => $indice) {
-            if (!\array_key_exists('filterableAttributes', $config['indices'][$index]['settings'])) {
+            if (!\array_key_exists('filterableAttributes', $config['indices'][$index]['settings'] ?? [])) {
                 continue;
             }
 

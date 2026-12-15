@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Meilisearch\Bundle;
 
 use Meilisearch\Bundle\DependencyInjection\Compiler\DataProviderPass;
+use Meilisearch\Bundle\DependencyInjection\Compiler\IndexAttributePass;
 use Meilisearch\Bundle\DependencyInjection\Compiler\ProfilerPass;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -23,6 +24,9 @@ final class MeilisearchBundle extends Bundle
     {
         parent::build($container);
 
+        // Before DataProviderPass, which collects the `meilisearch.data_provider` tags this adds
+        // for the indices an attribute declares. Equal priority, so registration order decides.
+        $container->addCompilerPass(new IndexAttributePass());
         $container->addCompilerPass(new DataProviderPass());
         // Ahead of FrameworkBundle's own ProfilerPass, which is what reads the `data_collector`
         // tags: a collector registered after it is never attached, and is then removed as unused.
