@@ -15,7 +15,7 @@ use Meilisearch\Contracts\Index\Settings;
  * the way a later configuration fragment overrides an earlier one: `settings` is replaced whole
  * rather than merged per key, which is the rule `performNoDeepMerging()` already gives that node.
  */
-#[\Attribute(\Attribute::TARGET_CLASS)]
+#[\Attribute(\Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
 final class Index
 {
     /**
