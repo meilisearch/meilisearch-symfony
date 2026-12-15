@@ -46,15 +46,20 @@ abstract class IndexCommand extends Command
     /**
      * The names given to --indices, each carrying the configured prefix.
      *
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     protected function requestedIndexNames(InputInterface $input): array
     {
         $indexList = $input->getOption('indices');
 
-        if (!\is_string($indexList) || '' === $indexList) {
+        if (!\is_string($indexList) || '' === trim($indexList)) {
             return [];
         }
+
+        $items = array_values(array_filter(
+            array_map('trim', explode(',', $indexList)),
+            static fn (string $item): bool => '' !== $item,
+        ));
 
         return array_map(function (string $item): string {
             // At the start of the name, not anywhere in it: with the prefix `app_`, the index
@@ -64,6 +69,6 @@ abstract class IndexCommand extends Command
             }
 
             return $item;
-        }, explode(',', $indexList));
+        }, $items);
     }
 }

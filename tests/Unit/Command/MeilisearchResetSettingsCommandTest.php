@@ -300,6 +300,24 @@ EOD, $applicationTester->getDisplay());
         $applicationTester->assertCommandIsSuccessful();
     }
 
+    public function testWhitespaceAroundCommasInIndicesIsTrimmed(): void
+    {
+        $applicationTester = $this->createApplicationTester();
+        $applicationTester->run([
+            'command' => 'meilisearch:reset-settings',
+            '--indices' => 'posts, tags, ',
+        ]);
+
+        self::assertSame([
+            'DELETE http://meilisearch.test/indexes/app_tags/settings',
+            'GET http://meilisearch.test/tasks/1',
+            'DELETE http://meilisearch.test/indexes/app_posts/settings',
+            'GET http://meilisearch.test/tasks/2',
+        ], $this->requests);
+
+        $applicationTester->assertCommandIsSuccessful();
+    }
+
     private function createApplicationTester(bool $catchExceptions = true, ?string $failingIndex = null, ?string $canceledIndex = null): ApplicationTester
     {
         $taskUid = 0;

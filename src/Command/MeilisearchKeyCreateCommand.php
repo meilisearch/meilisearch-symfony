@@ -29,7 +29,7 @@ final class MeilisearchKeyCreateCommand extends IndexCommand
     {
         $this
             ->addOption('actions', 'a', InputOption::VALUE_REQUIRED, 'Comma-separated list of actions, or "*"')
-            ->addOption('indices', 'i', InputOption::VALUE_OPTIONAL, 'Comma-separated list of index names, or "*" for all')
+            ->addOption('indices', 'i', InputOption::VALUE_REQUIRED, 'Comma-separated list of index names, or "*" for all')
             ->addOption('name', null, InputOption::VALUE_OPTIONAL, 'A human-readable name')
             ->addOption('description', null, InputOption::VALUE_OPTIONAL, 'A description')
             ->addOption('expires-at', null, InputOption::VALUE_OPTIONAL, 'Expiry, as any format DateTimeImmutable accepts. Without it the key never expires');
@@ -54,11 +54,19 @@ final class MeilisearchKeyCreateCommand extends IndexCommand
             return Command::INVALID;
         }
 
+        $indexes = $this->indexes($input);
+
+        if ([] === $indexes) {
+            $io->error('The --indices option is required (pass --indices="*" for all indexes).');
+
+            return Command::INVALID;
+        }
+
         $expiresAt = self::option($input, 'expires-at');
 
         $key = $this->keys->create(new CreateKeyQuery(
             $actions,
-            $this->indexes($input),
+            $indexes,
             self::option($input, 'name'),
             self::option($input, 'description'),
             null,
@@ -67,7 +75,7 @@ final class MeilisearchKeyCreateCommand extends IndexCommand
 
         $io->success(\sprintf('Created key %s.', $key->getUid()));
         $io->writeln($key->getKey());
-        $io->warning('This is the only time the key is shown. Store it now.');
+        $io->warning('Store this key now; meilisearch:key:list does not display key secrets.');
 
         if (null === $key->getExpiresAt()) {
             $io->note('This key never expires. Pass --expires-at to limit it.');
@@ -95,19 +103,23 @@ final class MeilisearchKeyCreateCommand extends IndexCommand
 
     /**
      * The index names the key is scoped to, each carrying the configured prefix, which is the step
-     * this command exists to get right. Without the option the key reaches every index.
+     * this command exists to get right.
      *
      * @return list<non-empty-string>
      */
     private function indexes(InputInterface $input): array
     {
-        if ('*' === self::option($input, 'indices')) {
+        $raw = $input->getOption('indices');
+
+        if (!\is_string($raw) || '' === trim($raw)) {
+            return [];
+        }
+
+        if ('*' === trim($raw)) {
             return ['*'];
         }
 
-        $names = $this->requestedIndexNames($input);
-
-        return [] !== $names ? $names : ['*'];
+        return $this->requestedIndexNames($input);
     }
 
     private static function option(InputInterface $input, string $name): ?string

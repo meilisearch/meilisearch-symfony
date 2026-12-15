@@ -14,6 +14,7 @@ use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Client;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -81,7 +82,7 @@ final class MeilisearchKeyCommandsTest extends TestCase
         self::assertSame('Frontend search', $payload['name']);
     }
 
-    public function testTheCreatedKeyIsPrintedWithTheWarningThatItIsShownOnce(): void
+    public function testTheCreatedKeyIsPrintedWithTheWarningToStoreItNow(): void
     {
         $tester = $this->createApplicationTester();
         $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search', '--indices' => 'posts']);
@@ -90,7 +91,10 @@ final class MeilisearchKeyCommandsTest extends TestCase
 
         self::assertStringContainsString('9a1c0000-0000-4000-8000-000000000002', $display);
         self::assertStringContainsString('secret-9a1c0000-0000-4000-8000-000000000002', $display, 'the credential itself, which is not the uid');
-        self::assertStringContainsString('only time the key is shown', $display);
+        self::assertStringContainsString(
+            'Store this key now; meilisearch:key:list does not display key secrets.',
+            preg_replace('/\s+/', ' ', $display) ?? $display,
+        );
     }
 
     public function testAKeyWithoutAnExpiryIsCalledOut(): void
@@ -115,8 +119,64 @@ final class MeilisearchKeyCommandsTest extends TestCase
         $tester = $this->createApplicationTester();
         $tester->run(['command' => 'meilisearch:key:create', '--indices' => 'posts']);
 
-        self::assertSame(2, $tester->getStatusCode());
+        self::assertSame(Command::INVALID, $tester->getStatusCode());
         self::assertSame([], $this->requests);
+    }
+
+    public function testCreateWithoutIndicesIsRefused(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search']);
+
+        self::assertSame(Command::INVALID, $tester->getStatusCode());
+        self::assertStringContainsString('--indices', $tester->getDisplay());
+        self::assertSame([], $this->requests);
+    }
+
+    public function testCreateWithEmptyIndicesIsRefused(): void
+    {
+        foreach (['', '   ', ' , '] as $indices) {
+            $tester = $this->createApplicationTester();
+            $tester->run(['command' => 'meilisearch:key:create', '--actions' => 'search', '--indices' => $indices]);
+
+            self::assertSame(Command::INVALID, $tester->getStatusCode());
+            self::assertStringContainsString('--indices', $tester->getDisplay());
+            self::assertSame([], $this->requests);
+        }
+    }
+
+    public function testCreateTrimsWhitespaceAroundCommasInIndices(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:create',
+            '--actions' => 'search',
+            '--indices' => 'posts, products, ',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('POST', 'http://meilisearch.test/keys'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame(['app_posts', 'app_products'], $payload['indexes']);
+    }
+
+    public function testCreateKeepsConfiguredPrefixPatternWithoutDoublePrefixing(): void
+    {
+        $tester = $this->createApplicationTester();
+        $tester->run([
+            'command' => 'meilisearch:key:create',
+            '--actions' => 'search',
+            '--indices' => 'app_*',
+        ]);
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+
+        $payload = json_decode($this->requestBodyFor('POST', 'http://meilisearch.test/keys'), true);
+
+        self::assertIsArray($payload);
+        self::assertSame(['app_*'], $payload['indexes']);
     }
 
     public function testAStarScopesTheKeyToEveryIndex(): void
