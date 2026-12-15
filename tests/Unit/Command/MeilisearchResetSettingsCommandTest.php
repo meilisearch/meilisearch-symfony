@@ -14,6 +14,7 @@ use Meilisearch\Bundle\Tests\Entity\Page;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Bundle\Tests\Entity\Tag;
 use Meilisearch\Client;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
@@ -316,6 +317,23 @@ EOD, $applicationTester->getDisplay());
         ], $this->requests);
 
         $applicationTester->assertCommandIsSuccessful();
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    #[TestWith([' , '])]
+    public function testAnEmptyIndicesOptionIsRejectedWithoutResettingAnyIndex(string $indices): void
+    {
+        $applicationTester = $this->createApplicationTester();
+        $applicationTester->run([
+            'command' => 'meilisearch:reset-settings',
+            '--indices' => $indices,
+        ]);
+
+        self::assertSame([], $this->requests);
+        self::assertSame(1, $applicationTester->getStatusCode());
+        self::assertStringContainsString('--indices', $applicationTester->getDisplay());
+        self::assertStringNotContainsString('Done!', $applicationTester->getDisplay());
     }
 
     private function createApplicationTester(bool $catchExceptions = true, ?string $failingIndex = null, ?string $canceledIndex = null): ApplicationTester

@@ -26,7 +26,14 @@ abstract class IndexCommand extends Command
     protected function getEntitiesFromArgs(InputInterface $input, OutputInterface $output): Collection
     {
         $indices = new Collection($this->searchManager->getConfiguration()->get('indices'));
-        $indexNames = new Collection($this->requestedIndexNames($input));
+        $rawIndices = $input->getOption('indices');
+        $requestedNames = $this->requestedIndexNames($input);
+
+        if (\is_string($rawIndices) && [] === $requestedNames) {
+            throw new \InvalidArgumentException('The "--indices" option cannot be empty.');
+        }
+
+        $indexNames = new Collection($requestedNames);
 
         if (0 === \count($indexNames) && 0 === \count($indices)) {
             $output->writeln(

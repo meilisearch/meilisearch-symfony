@@ -13,6 +13,7 @@ use Meilisearch\Bundle\Tests\Entity\Page;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Bundle\Tests\Entity\Tag;
 use Meilisearch\Client;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
@@ -70,6 +71,19 @@ Done!
 
 EOD, $applicationTester->getDisplay());
         $applicationTester->assertCommandIsSuccessful();
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    #[TestWith([' , '])]
+    public function testAnEmptyIndicesOptionIsRejectedBeforeAnyRequestIsSent(string $indices): void
+    {
+        $applicationTester = $this->createApplicationTester();
+        $exitCode = $applicationTester->run(['command' => 'meilisearch:compact', '--indices' => $indices]);
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString('--indices', $applicationTester->getDisplay());
+        self::assertStringNotContainsString('Done!', $applicationTester->getDisplay());
     }
 
     private function createApplicationTester(): ApplicationTester
