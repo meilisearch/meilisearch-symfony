@@ -387,6 +387,14 @@ final class MeilisearchManager implements SearchManagerInterface
     {
         $this->assertIsSearchable($className);
 
+        $classFilter = $this->classFilter($className);
+
+        if (null !== $classFilter) {
+            $query = clone $query;
+            $existing = $query->toArray()['filter'] ?? [];
+            $query->setFilter([...$existing, $classFilter]);
+        }
+
         return $this->engine->facetSearch($this->searchableAs($className), $query);
     }
 

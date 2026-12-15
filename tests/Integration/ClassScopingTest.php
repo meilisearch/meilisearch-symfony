@@ -12,6 +12,7 @@ use Meilisearch\Bundle\Tests\Entity\Article;
 use Meilisearch\Bundle\Tests\Entity\ContentItem;
 use Meilisearch\Bundle\Tests\Entity\Podcast;
 use Meilisearch\Bundle\Tests\Entity\Post;
+use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Exceptions\ApiException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -88,6 +89,33 @@ final class ClassScopingTest extends BaseKernelTestCase
 
         self::assertCount(1, $this->searchManager->rawSearch(Podcast::class, 'searchable')['hits']);
         self::assertCount(2, $this->searchManager->rawSearch(ContentItem::class, 'searchable')['hits']);
+    }
+
+    public function testFacetSearchIsScopedToo(): void
+    {
+        $this->indexOneOfEach();
+
+        $articles = $this->searchManager->facetSearch(Article::class, (new FacetSearchQuery())->setFacetName('title'));
+
+        self::assertSame([['value' => 'A searchable article', 'count' => 1]], $articles->getFacetHits());
+
+        $items = $this->searchManager->facetSearch(ContentItem::class, (new FacetSearchQuery())->setFacetName('title'));
+        $hits = $items->getFacetHits();
+        usort($hits, static fn (array $a, array $b): int => $a['value'] <=> $b['value']);
+
+        self::assertSame([
+            ['value' => 'A searchable article', 'count' => 1],
+            ['value' => 'A searchable podcast', 'count' => 1],
+        ], $hits);
+
+        $contradictory = $this->searchManager->facetSearch(
+            Article::class,
+            (new FacetSearchQuery())
+                ->setFacetName('title')
+                ->setFilter(['title = "A searchable podcast"']),
+        );
+
+        self::assertSame([], $contradictory->getFacetHits());
     }
 
     public function testMultiSearchScopesEveryQueryByItsOwnClass(): void
