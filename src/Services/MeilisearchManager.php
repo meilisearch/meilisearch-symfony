@@ -245,7 +245,7 @@ final class MeilisearchManager implements SearchManagerInterface
     private function isBlankFilter(mixed $filter): bool
     {
         if (\is_string($filter)) {
-            return '' === trim($filter);
+            return 1 === preg_match('/^\s*$/u', $filter);
         }
 
         if (!\is_array($filter)) {

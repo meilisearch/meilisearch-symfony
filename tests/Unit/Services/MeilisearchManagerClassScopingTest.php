@@ -347,6 +347,11 @@ final class MeilisearchManagerClassScopingTest extends TestCase
             ['   ', 'title = "a"'],
             [self::ARTICLE_FILTER, '   ', 'title = "a"'],
         ];
+
+        yield 'string filter containing unicode whitespace' => [
+            "title = \"\u{00A0}\"",
+            [self::ARTICLE_FILTER, "title = \"\u{00A0}\""],
+        ];
     }
 
     /**
@@ -371,6 +376,9 @@ final class MeilisearchManagerClassScopingTest extends TestCase
         yield 'whitespace array' => [['   ']];
         yield 'nested blank array' => [[['   '], '']];
         yield 'nested empty and whitespace array' => [[[], ' ']];
+        yield 'unicode whitespace string' => ["\u{00A0}"];
+        yield 'unicode whitespace array' => [["\u{00A0}"]];
+        yield 'nested unicode blank array' => [[["\u{00A0}"], '']];
     }
 
     public function testRemovingByFilterOnTheClassAnIndexWasConfiguredForLeavesTheFilterUntouched(): void
