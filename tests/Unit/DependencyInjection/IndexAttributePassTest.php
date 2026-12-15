@@ -374,6 +374,37 @@ final class IndexAttributePassTest extends TestCase
         $this->process($this->container(), ['attribute_paths' => [__DIR__.'/does-not-exist']]);
     }
 
+    public function testClassScopingOnlyTouchesConfigurationsDeclaringFilterableAttributes(): void
+    {
+        $container = $this->container();
+
+        // @phpstan-ignore function.alreadyNarrowedType (the guard the pass itself uses; where the API exists it is always true)
+        if (!method_exists($container, 'findTaggedResourceIds')) {
+            self::markTestSkipped('This symfony/dependency-injection has no resource tags.');
+        }
+
+        $definition = new Definition(Magazine::class);
+        $definition->addResourceTag(IndexAttributePass::TAG);
+        $container->setDefinition(Magazine::class, $definition);
+
+        $config = $this->process($container, [
+            'class_scoping' => ['enabled' => true, 'attribute' => '_meilisearch_class'],
+            'indices' => [[
+                'name' => 'periodicals',
+                'prefixed_name' => 'periodicals',
+                'class' => 'App\Publication',
+                'class_scoping_attribute' => null,
+                'settings' => ['filterableAttributes' => ['title']],
+            ]],
+        ]);
+
+        $byClass = array_combine(array_column($config['indices'], 'class'), $config['indices']);
+
+        self::assertSame(['title', '_meilisearch_class'], $byClass['App\Publication']['settings']['filterableAttributes']);
+        self::assertSame([], $byClass[Magazine::class]['settings']);
+        self::assertSame('_meilisearch_class', $byClass[Magazine::class]['class_scoping_attribute']);
+    }
+
     private function container(): ContainerBuilder
     {
         $container = new ContainerBuilder();
