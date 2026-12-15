@@ -59,7 +59,7 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
     }
 
     /**
-     * @param non-empty-string|list<non-empty-string|list<non-empty-string>> $filter
+     * @param non-empty-string|non-empty-list<non-empty-string|non-empty-list<non-empty-string>> $filter
      */
     public function removeBy(string $className, string|array $filter): Task
     {

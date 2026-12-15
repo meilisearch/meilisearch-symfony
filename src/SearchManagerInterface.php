@@ -72,8 +72,8 @@ interface SearchManagerInterface
      *
      * The filter attributes must be in the index's filterableAttributes.
      *
-     * @param class-string                                                   $className
-     * @param non-empty-string|list<non-empty-string|list<non-empty-string>> $filter
+     * @param class-string                                                                       $className
+     * @param non-empty-string|non-empty-list<non-empty-string|non-empty-list<non-empty-string>> $filter
      *
      * @throws NotSearchableException
      * @throws ExceptionInterface
