@@ -6,6 +6,7 @@ use Meilisearch\Bundle\Command\MeilisearchClearCommand;
 use Meilisearch\Bundle\Command\MeilisearchCompactCommand;
 use Meilisearch\Bundle\Command\MeilisearchCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchDeleteCommand;
+use Meilisearch\Bundle\Command\MeilisearchHealthCommand;
 use Meilisearch\Bundle\Command\MeilisearchImportCommand;
 use Meilisearch\Bundle\Command\MeilisearchResetSettingsCommand;
 use Meilisearch\Bundle\Command\MeilisearchStatsCommand;
@@ -121,6 +122,13 @@ return static function (ContainerConfigurator $container) {
     $services->set(MeilisearchDeleteCommand::class)
         ->args([service('meilisearch.manager')])
         ->tag('console.command', ['command' => 'meilisearch:delete|meili:delete', 'description' => 'Delete the indexes']);
+
+    $services->set(MeilisearchHealthCommand::class)
+        ->args([
+            service('meilisearch.engine'),
+            abstract_arg('meilisearch url'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:health|meili:health', 'description' => 'Check that the Meilisearch server is available']);
 
     $services->set(MeilisearchImportCommand::class)
         ->args([
