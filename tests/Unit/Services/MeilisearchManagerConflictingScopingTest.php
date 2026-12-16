@@ -9,6 +9,7 @@ use Meilisearch\Bundle\DataProvider\DataProviderInterface;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
 use Meilisearch\Bundle\DependencyInjection\MeilisearchExtension;
 use Meilisearch\Bundle\Engine;
+use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Bundle\Services\MeilisearchManager;
 use Meilisearch\Bundle\Tests\Entity\Article;
 use Meilisearch\Bundle\Tests\Entity\ObjectId\DummyObjectId;
@@ -34,6 +35,11 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
 {
     private const ARTICLE_FILTER = '_meilisearch_class = "Meilisearch\\\\Bundle\\\\Tests\\\\Entity\\\\Article"';
     private const PAGE_FILTER = '_meilisearch_class = "Meilisearch\\\\Bundle\\\\Tests\\\\Entity\\\\Page"';
+
+    /**
+     * @var list<non-empty-string>
+     */
+    private array $sentRequests = [];
 
     /**
      * @var list<array<mixed>>
@@ -98,6 +104,75 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
         self::assertArrayNotHasKey('filter', $this->sentBodies[1]);
     }
 
+    /**
+     * The guard, and the asymmetry it closes: `Article` is stopped from touching its sibling's
+     * documents, so `Page` must not be free to destroy `Article`'s.
+     */
+    public function testTheConfigurationThatOptedOutCannotClearAnIndexItsSiblingScopes(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot clear "'.Page::class.'": its index is shared with "'.Article::class.'"');
+
+        $manager->clear(Page::class);
+    }
+
+    public function testTheConfigurationThatOptedOutCannotDeleteAnIndexItsSiblingScopes(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot delete the index of "'.Page::class.'"');
+
+        $manager->delete(Page::class);
+    }
+
+    public function testTheConfigurationThatOptedOutCannotRemoveByFilterFromAnIndexItsSiblingScopes(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot remove documents by filter for "'.Page::class.'"');
+
+        $manager->removeBy(Page::class, 'title = "a"');
+    }
+
+    /**
+     * The scoped side is unchanged: it can already name its own documents, so it never reached
+     * its sibling's.
+     */
+    public function testTheScopedConfigurationStillRemovesOnlyItsOwnDocuments(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $manager->clear(Article::class);
+
+        self::assertSame(['POST /indexes/app_content/documents/delete'], $this->sentRequests);
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter'] ?? null);
+    }
+
+    /**
+     * The boundary, deliberately not moved: on an index no configuration scopes, nobody was
+     * promised isolation, so clearing and dropping it whole stays what it has always been. The
+     * guard keys on a scoped SIBLING, which is why this arm reaches the engine untouched.
+     */
+    public function testTwoUnscopedConfigurationsStillEmptyAndDropTheSharedIndexWhole(): void
+    {
+        $manager = $this->manager(scopeArticle: false, scopePage: false);
+
+        $manager->clear(Page::class);
+        $manager->delete(Page::class);
+        $manager->removeBy(Page::class, 'title = "a"');
+
+        self::assertSame([
+            'DELETE /indexes/app_content/documents',
+            'DELETE /indexes/app_content',
+            'POST /indexes/app_content/documents/delete',
+        ], $this->sentRequests);
+        self::assertSame(['filter' => 'title = "a"'], $this->sentBodies[2]);
+    }
+
     private function manager(bool $scopeArticle, bool $scopePage): MeilisearchManager
     {
         $container = new ContainerBuilder();
@@ -116,12 +191,14 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
         ]], $container);
 
         $httpClient = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
+            $path = (string) parse_url($url, \PHP_URL_PATH);
             $body = $options['body'] ?? '';
+            $this->sentRequests[] = $method.' '.$path;
             $this->sentBodies[] = \is_string($body) && '' !== $body
                 ? json_decode($body, true, 512, \JSON_THROW_ON_ERROR)
                 : [];
 
-            $payload = str_ends_with((string) parse_url($url, \PHP_URL_PATH), '/search')
+            $payload = str_ends_with($path, '/search')
                 ? ['indexUid' => 'app_content', 'hits' => [], 'query' => '', 'processingTimeMs' => 1, 'limit' => 20, 'offset' => 0, 'estimatedTotalHits' => 0]
                 : ['taskUid' => 1, 'indexUid' => 'app_content', 'status' => 'enqueued', 'type' => 'documentAdditionOrUpdate', 'enqueuedAt' => '2026-01-01T00:00:00Z'];
 
