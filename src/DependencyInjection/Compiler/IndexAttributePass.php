@@ -55,8 +55,9 @@ final class IndexAttributePass implements CompilerPassInterface
             return;
         }
 
+        $targets = self::targets($config, $declared);
         $existing = $this->classesAlreadyConfigured($config);
-        $config['indices'] = $this->merge($config, $declared);
+        $config['indices'] = $this->merge($config, $declared, $targets);
         MeilisearchExtension::shareClassScopingFilterability($config);
         $this->registerDataProviders($container, $config, $existing);
 
@@ -65,9 +66,13 @@ final class IndexAttributePass implements CompilerPassInterface
     }
 
     /**
+     * Every declaration, in one order: the classes sorted, and each class's attributes in the order
+     * they are written. A class declaring several indices appears once per declaration, which is
+     * what keeps them distinct - keying by class would collapse them.
+     *
      * @param array<mixed> $config
      *
-     * @return array<class-string, Index>
+     * @return list<array{class-string, Index}>
      */
     private function declaredIndices(ContainerBuilder $container, array $config): array
     {
@@ -97,14 +102,71 @@ final class IndexAttributePass implements CompilerPassInterface
         sort($classes);
 
         foreach ($classes as $class) {
-            $attributes = (new \ReflectionClass($class))->getAttributes(Index::class);
-
-            if ([] !== $attributes) {
-                $declared[$class] = $attributes[0]->newInstance();
+            foreach ((new \ReflectionClass($class))->getAttributes(Index::class) as $attribute) {
+                $declared[] = [$class, $attribute->newInstance()];
             }
         }
 
         return $declared;
+    }
+
+    /**
+     * The entry each declaration belongs to: the name it carries, and the key of the `indices`
+     * entry it joins, or null for one it adds.
+     *
+     * Resolved against the entries CONFIGURED, never against the ones the merge appends as it
+     * goes: a declaration naming no index would otherwise join the entry the declaration beside
+     * it had just added, and the two would collapse into one.
+     *
+     * @param array<mixed>                     $config
+     * @param list<array{class-string, Index}> $declared
+     *
+     * @return list<array{string, array-key|null}>
+     */
+    private static function targets(array $config, array $declared): array
+    {
+        $indices = $config['indices'];
+        $targets = [];
+        $taken = [];
+
+        foreach ($declared as [$class, $attribute]) {
+            $matches = [];
+
+            foreach ($indices as $key => $indice) {
+                if (($indice['class'] ?? null) !== $class) {
+                    continue;
+                }
+
+                // Naming no index means "the entry this class already has", whatever it is called;
+                // matching on the short-name default instead would add a second index beside it.
+                // Naming one means that entry, so the name to compare is the attribute's own.
+                if (null === $attribute->name || ($indice['name'] ?? null) === $attribute->name) {
+                    $matches[] = $key;
+                }
+            }
+
+            if (\count($matches) > 1) {
+                throw new InvalidArgumentException(\sprintf('The class "%s" is configured as more than one index, so #[Index] cannot tell which one it declares. Give the attribute the name of the index it belongs to.', $class));
+            }
+
+            $existing = $matches[0] ?? null;
+            // Naming no index keeps the name of the entry it joined; the short name is only the
+            // default for a class no entry configures.
+            $name = $attribute->name
+                ?? (null !== $existing ? ($indices[$existing]['name'] ?? null) : null)
+                ?? strtolower((new \ReflectionClass($class))->getShortName());
+
+            // `settings` is replaced whole, so a declaration a second one took the place of would
+            // lose a whole settings array rather than a key of one.
+            if (isset($taken[$class][$name])) {
+                throw new InvalidArgumentException(\sprintf('The class "%s" declares the index "%s" more than once, so one of the declarations would be lost. Two #[Index] attributes on one class must name two different indices; the one naming none takes the short class name, lowercased.', $class, $name));
+            }
+
+            $taken[$class][$name] = true;
+            $targets[] = [$name, $existing];
+        }
+
+        return $targets;
     }
 
     /**
@@ -377,40 +439,18 @@ final class IndexAttributePass implements CompilerPassInterface
      *
      * Nothing here changes how several entries of ONE index behave; that is a separate question.
      *
-     * @param array<mixed>               $config
-     * @param array<class-string, Index> $declared
+     * @param array<mixed>                        $config
+     * @param list<array{class-string, Index}>    $declared
+     * @param list<array{string, array-key|null}> $targets
      *
      * @return array<mixed>
      */
-    private function merge(array $config, array $declared): array
+    private function merge(array $config, array $declared, array $targets): array
     {
         $indices = $config['indices'];
 
-        foreach ($declared as $class => $attribute) {
-            $name = strtolower((new \ReflectionClass($class))->getShortName());
-            $matches = [];
-
-            foreach ($indices as $key => $indice) {
-                if (($indice['class'] ?? null) !== $class) {
-                    continue;
-                }
-
-                // Naming no index means "the entry this class already has", whatever it is called;
-                // matching on the short-name default instead would add a second index beside it.
-                // Naming one means that entry, so the name to compare is the attribute's own.
-                if (null === $attribute->name || ($indice['name'] ?? null) === $attribute->name) {
-                    $matches[] = $key;
-                }
-            }
-
-            if (\count($matches) > 1) {
-                throw new InvalidArgumentException(\sprintf('The class "%s" is configured as more than one index, so #[Index] cannot tell which one it declares. Give the attribute the name of the index it belongs to.', $class));
-            }
-
-            $existing = $matches[0] ?? null;
-            // Naming no index keeps the name of the entry it joined; the short name is only the
-            // default for a class no entry configures.
-            $name = $attribute->name ?? (null !== $existing ? ($indices[$existing]['name'] ?? $name) : $name);
+        foreach ($declared as $i => [$class, $attribute]) {
+            [$name, $existing] = $targets[$i];
 
             $entry = null !== $existing ? $indices[$existing] : [
                 'name' => $name,
