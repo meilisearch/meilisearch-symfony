@@ -205,6 +205,7 @@ final class MeilisearchManager implements SearchManagerInterface
     public function clear(string $className): Task
     {
         $this->assertIsSearchable($className);
+        $this->assertCannotReachAScopedSibling($className, 'clear', 'drop the whole index with deleteByIndexName()');
 
         $filter = $this->classFilter($className);
 
@@ -228,6 +229,7 @@ final class MeilisearchManager implements SearchManagerInterface
     public function removeBy(string $className, string|array $filter): Task
     {
         $this->assertIsSearchable($className);
+        $this->assertCannotReachAScopedSibling($className, 'remove documents by filter for');
 
         $classFilter = $this->classFilter($className);
         $isEmptyFilter = $this->isBlankFilter($filter);
@@ -272,6 +274,8 @@ final class MeilisearchManager implements SearchManagerInterface
         if (null !== ($index['class_scoping_attribute'] ?? null) && !$this->ownsItsIndex($className)) {
             throw new LogicException(\sprintf('Cannot delete the index of "%s": it is shared with the other subclasses of "%s". Use clear() to remove only its own documents, or deleteByIndexName() to drop the whole index.', $className, $index['class']));
         }
+
+        $this->assertCannotReachAScopedSibling($className, 'delete the index of', 'drop it with deleteByIndexName()');
 
         return $this->engine->delete($this->searchableAs($className));
     }
@@ -543,6 +547,45 @@ final class MeilisearchManager implements SearchManagerInterface
             ->count();
 
         return 1 === $sharing;
+    }
+
+    /**
+     * @return class-string|null the configuration scoping this class's index, when this class's
+     *                           own configuration carries no attribute to tell its documents apart
+     */
+    private function scopedSibling(string $className): ?string
+    {
+        $index = $this->indexConfig($className);
+
+        if (null !== ($index['class_scoping_attribute'] ?? null)) {
+            return null;
+        }
+
+        foreach ($this->getConfiguration()->get('indices') as $other) {
+            if ($other['name'] === $index['name'] && null !== ($other['class_scoping_attribute'] ?? null)) {
+                return $other['class'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A configuration that opted out of scoping writes documents carrying no class attribute, so
+     * it has nothing to filter on and a removal it makes reaches the whole index. That stays its
+     * own business on an index no configuration scopes. It stops being so once a sibling scopes
+     * the same index: those documents were promised isolation, and this configuration cannot keep
+     * the promise, so it is refused rather than allowed to destroy them silently (#510).
+     */
+    private function assertCannotReachAScopedSibling(string $className, string $action, ?string $alternative = null): void
+    {
+        $sibling = $this->scopedSibling($className);
+
+        if (null === $sibling) {
+            return;
+        }
+
+        throw new LogicException(\sprintf('Cannot %s "%s": its index is shared with "%s", which is class scoped while "%s" is not, so this would also reach "%s"\'s documents. Set "class_scoping" on "%s" as well%s.', $action, $className, $sibling, $className, $sibling, $className, null === $alternative ? '' : ', or '.$alternative));
     }
 
     /**
