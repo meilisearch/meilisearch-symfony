@@ -9,13 +9,17 @@ use Meilisearch\Contracts\Index\Settings;
 /**
  * Declares the class it marks as a Meilisearch index, as one entry of `meilisearch.indices`.
  *
+ * Repeating it declares the class into several indices, one entry each. Two declarations on one
+ * class must name two different indices, the one naming none taking the short class name: naming
+ * one index twice is a container build error rather than a declaration silently lost.
+ *
  * @phpstan-import-type RawSettings from Settings
  *
  * The values it carries override the ones a `meilisearch.indices` entry for the same class gives,
  * the way a later configuration fragment overrides an earlier one: `settings` is replaced whole
  * rather than merged per key, which is the rule `performNoDeepMerging()` already gives that node.
  */
-#[\Attribute(\Attribute::TARGET_CLASS)]
+#[\Attribute(\Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
 final class Index
 {
     /**

@@ -10,6 +10,8 @@ use Meilisearch\Bundle\Tests\Entity\Attribute\Book;
 use Meilisearch\Bundle\Tests\Entity\Attribute\Journal;
 use Meilisearch\Bundle\Tests\Entity\Attribute\Leaflet;
 use Meilisearch\Bundle\Tests\Entity\Attribute\Magazine;
+use Meilisearch\Bundle\Tests\Unit\DependencyInjection\Fixtures\DuplicateIndex\Ledger;
+use Meilisearch\Bundle\Tests\Unit\DependencyInjection\Fixtures\Repeated\Catalogue;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Resource\DirectoryResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -403,6 +405,87 @@ final class IndexAttributePassTest extends TestCase
         self::assertSame(['title', '_meilisearch_class'], $byClass['App\Publication']['settings']['filterableAttributes']);
         self::assertSame([], $byClass[Magazine::class]['settings']);
         self::assertSame('_meilisearch_class', $byClass[Magazine::class]['class_scoping_attribute']);
+    }
+
+    public function testEveryIndexAClassDeclaresBecomesItsOwnEntry(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/Repeated']]);
+
+        self::assertSame(['catalogues', 'archive'], array_column($config['indices'], 'name'), 'in the order the attributes are written');
+        self::assertSame([Catalogue::class, Catalogue::class], array_column($config['indices'], 'class'));
+        self::assertSame(['stopWords' => ['the']], $config['indices'][0]['settings']);
+        self::assertSame(['filterableAttributes' => ['year']], $config['indices'][1]['settings'], 'each declaration keeps its own settings');
+        self::assertSame('objectID', $config['indices'][0]['primary_key']);
+        self::assertSame('uuid', $config['indices'][1]['primary_key']);
+    }
+
+    public function testEachDeclaredIndexGetsItsOwnDataProvider(): void
+    {
+        $container = $this->container();
+
+        $this->process($container, ['attribute_paths' => [__DIR__.'/Fixtures/Repeated']]);
+
+        $indices = [];
+
+        foreach ($container->findTaggedServiceIds('meilisearch.data_provider') as $tags) {
+            foreach ($tags as $tag) {
+                $indices[] = $tag['index'];
+            }
+        }
+
+        sort($indices);
+
+        self::assertSame(['archive', 'catalogues'], $indices, 'an index with no provider indexes nothing');
+    }
+
+    /**
+     * The trap in collecting every declaration: the entry the first one adds is in the list the
+     * second one is matched against, so a declaration naming no index joins it and the two
+     * collapse into one.
+     */
+    public function testADeclarationNamingNoIndexDoesNotJoinTheOneBesideItJustAdded(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/RepeatedDefault']]);
+
+        self::assertSame(['bulletins', 'bulletin'], array_column($config['indices'], 'name'));
+        self::assertSame(['stopWords' => ['the']], $config['indices'][0]['settings']);
+        self::assertSame(['filterableAttributes' => ['year']], $config['indices'][1]['settings']);
+    }
+
+    /**
+     * `#[Index]` and `#[Index(name: 'ledger')]` on `Ledger`: the name the first one defaults to is
+     * the one the second one spells out, and `settings` is replaced whole, so taking either
+     * declaration over the other loses a whole settings array.
+     */
+    public function testAClassDeclaringOneIndexTwiceIsRejectedRatherThanLosingADeclaration(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('declares the index "ledger" more than once');
+
+        $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/DuplicateIndex']]);
+    }
+
+    /**
+     * The same two attributes, and no collision: naming no index means the entry the class already
+     * has rather than the short class name, so the default is resolved the way it is merged.
+     */
+    public function testTheDefaultNameIsResolvedAgainstTheEntryTheClassAlreadyHas(): void
+    {
+        $config = $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/Fixtures/DuplicateIndex'],
+            'indices' => [[
+                'name' => 'ledgers',
+                'class' => Ledger::class,
+                'settings' => [],
+                'type' => 'orm',
+                'data_provider' => null,
+                'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
+            ]],
+        ]);
+
+        self::assertSame(['ledgers', 'ledger'], array_column($config['indices'], 'name'));
+        self::assertSame(['stopWords' => ['the']], $config['indices'][0]['settings']);
+        self::assertSame(['filterableAttributes' => ['year']], $config['indices'][1]['settings']);
     }
 
     private function container(): ContainerBuilder
