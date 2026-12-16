@@ -19,7 +19,7 @@ use Meilisearch\Contracts\Index\Settings;
 final class Index
 {
     /**
-     * @param non-empty-string|null                           $name             defaults to the short class name, lowercased
+     * @param non-empty-string|null                           $name             joins the configured entry matching the class when there is one, and defaults to the short class name, lowercased, only when none does
      * @param non-empty-string|null                           $primaryKey
      * @param list<non-empty-string>|null                     $serializerGroups null leaves whatever the YAML entry gives
      * @param RawSettings|array<non-empty-string, mixed>|null $settings         replaces the YAML settings of the same entry, whole - the shape
