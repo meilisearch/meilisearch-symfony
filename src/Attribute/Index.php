@@ -23,11 +23,14 @@ use Meilisearch\Contracts\Index\Settings;
 final class Index
 {
     /**
-     * @param non-empty-string|null       $name             defaults to the short class name, lowercased
-     * @param non-empty-string|null       $primaryKey
-     * @param list<non-empty-string>|null $serializerGroups null leaves whatever the YAML entry gives
-     * @param RawSettings|null            $settings         replaces the YAML settings of the same entry, whole - the shape `Configuration::settingsNode()` accepts
-     * @param non-empty-string|null       $indexIf          property accessor path deciding whether an entry is indexed
+     * @param non-empty-string|null                           $name             joins the configured entry matching the class when there is one, and defaults to the short class name, lowercased, only when none does
+     * @param non-empty-string|null                           $primaryKey
+     * @param list<non-empty-string>|null                     $serializerGroups null leaves whatever the YAML entry gives
+     * @param RawSettings|array<non-empty-string, mixed>|null $settings         replaces the YAML settings of the same entry, whole - the shape
+     *                                                                          `Configuration::settingsNode()` accepts, which is `RawSettings` and, in
+     *                                                                          place of any one setting's value, the `_service` escape naming a
+     *                                                                          SettingsProvider
+     * @param non-empty-string|null                           $indexIf          property accessor path deciding whether an entry is indexed
      */
     public function __construct(
         public readonly ?string $name = null,

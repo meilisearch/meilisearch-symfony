@@ -47,7 +47,7 @@ final class MeilisearchExtension extends Extension
 
         foreach ($config['indices'] as $index => $indice) {
             $config['indices'][$index]['prefixed_name'] = $config['prefix'].$indice['name'];
-            $config['indices'][$index]['settings'] = $this->findReferences($indice['settings'] ?? []);
+            $config['indices'][$index]['settings'] = self::findReferences($indice['settings'] ?? []);
             $config['indices'][$index]['class_scoping_attribute'] = $this->resolveClassScoping($config, $index);
         }
 
@@ -224,15 +224,20 @@ final class MeilisearchExtension extends Extension
     }
 
     /**
+     * Turns the `_service` escape, and any value naming a service, into the Reference
+     * `SettingsUpdater` calls when the settings are pushed.
+     *
+     * @internal called by MeilisearchExtension and IndexAttributePass
+     *
      * @param array<mixed> $settings
      *
      * @return array<mixed>
      */
-    private function findReferences(array $settings): array
+    public static function findReferences(array $settings): array
     {
         foreach ($settings as $key => $value) {
             if (\is_array($value)) {
-                $settings[$key] = $this->findReferences($value);
+                $settings[$key] = self::findReferences($value);
             } elseif ('_service' === substr((string) $key, -8) || str_starts_with((string) $value, '@') || 'service' === $key) {
                 $settings[$key] = new Reference(ltrim($value, '@'));
             }

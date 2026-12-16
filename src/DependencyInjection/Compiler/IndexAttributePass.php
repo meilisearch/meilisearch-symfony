@@ -316,25 +316,6 @@ final class IndexAttributePass implements CompilerPassInterface
     }
 
     /**
-     * An attribute holds literals, so it cannot carry the service reference the YAML `_service`
-     * escape resolves - the array would reach the engine as it stands.
-     *
-     * @param array<mixed> $settings
-     */
-    private static function rejectServiceReferences(array $settings, string $class): void
-    {
-        foreach ($settings as $key => $value) {
-            if ('_service' === $key) {
-                throw new InvalidArgumentException(\sprintf('The #[Index] attribute on "%s" cannot use the "_service" setting. Configure that index in YAML instead.', $class));
-            }
-
-            if (\is_array($value)) {
-                self::rejectServiceReferences($value, $class);
-            }
-        }
-    }
-
-    /**
      * The classes the extension has already registered a provider for, by index name.
      *
      * @param array<mixed> $config
@@ -488,7 +469,6 @@ final class IndexAttributePass implements CompilerPassInterface
             }
 
             if (null !== $attribute->settings) {
-                self::rejectServiceReferences($attribute->settings, $class);
                 $contribution['settings'] = $attribute->settings;
             }
 
@@ -498,6 +478,14 @@ final class IndexAttributePass implements CompilerPassInterface
 
             foreach (array_keys($contribution) as $key) {
                 $entry[$key] = $validated[$key];
+            }
+
+            // The resolution the YAML settings get in the extension, run here on the settings the
+            // attribute carries and on those alone: the ones already in the entry came through
+            // `load()` and hold Reference objects, which this would try to read as strings.
+            // It runs AFTER validation, which the References would not survive.
+            if (\array_key_exists('settings', $contribution)) {
+                $entry['settings'] = MeilisearchExtension::findReferences($entry['settings']);
             }
 
             $entry['prefixed_name'] = ($config['prefix'] ?? '').$name;

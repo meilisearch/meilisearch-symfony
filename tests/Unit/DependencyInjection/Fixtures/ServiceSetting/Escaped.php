@@ -6,7 +6,10 @@ namespace Meilisearch\Bundle\Tests\Unit\DependencyInjection\Fixtures\ServiceSett
 
 use Meilisearch\Bundle\Attribute\Index;
 
-#[Index(settings: ['filterableAttributes' => ['_service' => 'app.provider']])]
+#[Index(settings: [
+    'stopWords' => ['the'],
+    'filterableAttributes' => ['_service' => 'app.provider'],
+])]
 class Escaped
 {
     public int $id = 1;
