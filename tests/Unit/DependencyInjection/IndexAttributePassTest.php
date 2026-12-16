@@ -15,6 +15,7 @@ use Symfony\Component\Config\Resource\DirectoryResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Both routes the pass collects through: the resource tags a container offers them on, and the
@@ -260,12 +261,50 @@ final class IndexAttributePassTest extends TestCase
         $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/BadSetting']]);
     }
 
-    public function testTheServiceEscapeIsRejectedInAnAttribute(): void
+    public function testTheServiceEscapeInAnAttributeBecomesTheReferenceTheYamlOneDoes(): void
+    {
+        $config = $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/ServiceSetting']]);
+        $settings = $config['indices'][0]['settings'];
+
+        self::assertInstanceOf(Reference::class, $settings['filterableAttributes']['_service']);
+        self::assertSame('app.provider', (string) $settings['filterableAttributes']['_service']);
+        self::assertSame(['the'], $settings['stopWords'], 'a literal setting beside the escape is left as it is');
+    }
+
+    /**
+     * `disableOnAttributes` is declared with `allowService: false`, so resolving the escape before
+     * validating would turn a configuration the tree rejects into a container reference.
+     */
+    public function testASettingTheEscapeIsNotAllowedOnIsStillABuildError(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('cannot use the "_service" setting');
+        $this->expectExceptionMessage('is not valid');
 
-        $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/ServiceSetting']]);
+        $this->process($this->container(), ['attribute_paths' => [__DIR__.'/Fixtures/ServiceSettingRefused']]);
+    }
+
+    /**
+     * The entry's own settings came through `load()`, which resolved them already: they hold
+     * Reference objects, and a second pass would read one as the string naming a service.
+     */
+    public function testAReferenceTheExtensionResolvedIsNotResolvedASecondTime(): void
+    {
+        $reference = new Reference('app.provider');
+
+        $config = $this->process($this->container(), [
+            'attribute_paths' => [__DIR__.'/../../Entity/Attribute'],
+            'indices' => [[
+                // Magazine names this index and carries no settings of its own.
+                'name' => 'periodicals',
+                'class' => Magazine::class,
+                'settings' => ['filterableAttributes' => ['_service' => $reference]],
+                'type' => 'orm',
+                'data_provider' => null,
+                'id_normalizer' => 'meilisearch.identifier.default_id_normalizer',
+            ]],
+        ]);
+
+        self::assertSame($reference, $config['indices'][0]['settings']['filterableAttributes']['_service']);
     }
 
     public function testAnOrmIndexWithoutDoctrineSaysSo(): void
