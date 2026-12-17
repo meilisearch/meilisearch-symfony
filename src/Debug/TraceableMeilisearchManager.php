@@ -68,6 +68,15 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
         return $this->trace(__FUNCTION__, fn (): Task => $this->inner->removeBy($className, $filter), $this->indexesOf($className));
     }
 
+    /**
+     * @param non-empty-string $function
+     * @param array<mixed>     $options
+     */
+    public function updateByFunction(string $className, string $function, array $options = []): Task
+    {
+        return $this->trace(__FUNCTION__, fn (): Task => $this->inner->updateByFunction($className, $function, $options), $this->indexesOf($className));
+    }
+
     public function multiSearch(array $queries): array
     {
         $indexes = [];

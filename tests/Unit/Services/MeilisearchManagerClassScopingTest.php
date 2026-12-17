@@ -194,6 +194,84 @@ final class MeilisearchManagerClassScopingTest extends TestCase
         self::assertSame(['DELETE /indexes/app_posts/documents'], $this->sentRequests);
     }
 
+    /**
+     * The one that matters: leaving the filter out edits EVERY document of the index, measured
+     * against the engine, so on a shared index the class filter has to be ADDED rather than
+     * left out - the opposite of removeBy(), where a filter is always given.
+     */
+    public function testUpdateByFunctionNarrowsAnAbsentFilterToTheClass(): void
+    {
+        $this->createManager()->updateByFunction(Article::class, 'doc.views = doc.views + 1');
+
+        self::assertSame(['POST /indexes/app_content/documents/edit'], $this->sentRequests);
+        self::assertSame('doc.views = doc.views + 1', $this->sentBodies[0]['function']);
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter'] ?? null);
+    }
+
+    /**
+     * `filter: null` edits every document exactly as leaving the key out does, so it is narrowed
+     * rather than read as a filter the caller already gave.
+     */
+    public function testUpdateByFunctionNarrowsANullFilterToo(): void
+    {
+        $this->createManager()->updateByFunction(Article::class, 'doc.a = 1', ['filter' => null]);
+
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter'] ?? null);
+    }
+
+    public function testUpdateByFunctionNarrowsTheCallersFilterRatherThanReplacingIt(): void
+    {
+        $this->createManager()->updateByFunction(Article::class, 'doc.a = 1', ['filter' => 'title = "x"']);
+
+        self::assertSame('(title = "x") AND '.self::ARTICLE_FILTER, $this->sentBodies[0]['filter'] ?? null);
+    }
+
+    public function testUpdateByFunctionAppendsToAnArrayFilter(): void
+    {
+        $this->createManager()->updateByFunction(Article::class, 'doc.a = 1', ['filter' => ['title = "x"']]);
+
+        self::assertSame(['title = "x"', self::ARTICLE_FILTER], $this->sentBodies[0]['filter'] ?? null);
+    }
+
+    /**
+     * A blank filter is refused by the engine, scoped index or not. Narrowing it would turn the
+     * mistake into an edit of every document of the class, so it is passed through as it is.
+     */
+    public function testUpdateByFunctionLeavesABlankFilterForTheEngineToRefuse(): void
+    {
+        $this->createManager()->updateByFunction(Article::class, 'doc.a = 1', ['filter' => '']);
+
+        self::assertSame('', $this->sentBodies[0]['filter'] ?? null);
+    }
+
+    public function testUpdateByFunctionKeepsTheContextWhileNarrowingTheFilter(): void
+    {
+        $this->createManager()->updateByFunction(Article::class, 'doc.a = context.v', ['context' => ['v' => 2]]);
+
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter'] ?? null);
+        self::assertSame(['v' => 2], $this->sentBodies[0]['context'] ?? null);
+    }
+
+    /**
+     * The configured class owns every document of its index, so there is nothing to narrow - and
+     * unlike a filter, no filter also reaches documents indexed before scoping was turned on.
+     */
+    public function testUpdateByFunctionOnTheClassTheIndexWasConfiguredForIsNotNarrowed(): void
+    {
+        $this->createManager()->updateByFunction(ContentItem::class, 'doc.a = 1');
+
+        self::assertSame(['POST /indexes/app_content/documents/edit'], $this->sentRequests);
+        self::assertArrayNotHasKey('filter', $this->sentBodies[0]);
+    }
+
+    public function testUpdateByFunctionOnAnUnscopedIndexIsUntouched(): void
+    {
+        $this->createManager()->updateByFunction(Post::class, 'doc.a = 1');
+
+        self::assertSame(['POST /indexes/app_posts/documents/edit'], $this->sentRequests);
+        self::assertArrayNotHasKey('filter', $this->sentBodies[0]);
+    }
+
     public function testDeletingAnIndexSharedWithSiblingsIsRefused(): void
     {
         $this->expectException(LogicException::class);
