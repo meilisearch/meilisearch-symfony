@@ -9,6 +9,7 @@ use Meilisearch\Bundle\Command\MeilisearchDeleteCommand;
 use Meilisearch\Bundle\Command\MeilisearchDumpCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchHealthCommand;
 use Meilisearch\Bundle\Command\MeilisearchImportCommand;
+use Meilisearch\Bundle\Command\MeilisearchIndexListCommand;
 use Meilisearch\Bundle\Command\MeilisearchKeyCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchKeyDeleteCommand;
 use Meilisearch\Bundle\Command\MeilisearchKeyListCommand;
@@ -166,6 +167,13 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.client'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:reset-settings|meili:reset-settings', 'description' => 'Reset settings of the indexes']);
+
+    $services->set(MeilisearchIndexListCommand::class)
+        ->args([
+            service('meilisearch.manager'),
+            service('meilisearch.engine'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:index:list|meili:index:list', 'description' => 'List the indexes on the server, marking the ones no configuration declares']);
 
     $services->set(MeilisearchKeyListCommand::class)
         ->args([service('meilisearch.key_manager')])
