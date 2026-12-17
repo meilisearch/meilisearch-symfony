@@ -72,8 +72,11 @@ final class MeilisearchExtension extends Extension
                 $container->removeDefinition('meilisearch.search_indexer_subscriber');
             } elseif (\count($doctrineEvents = $config['doctrineSubscribedEvents']) > 0) {
                 $subscriber = $container->getDefinition('meilisearch.search_indexer_subscriber');
+                $subscriber->replaceArgument(1, $config['on_indexing_failure']);
 
-                foreach ($doctrineEvents as $event) {
+                // The entities of a flush are indexed once it has finished, and dropped when the
+                // object manager is cleared.
+                foreach ([...$doctrineEvents, 'postFlush', 'onClear'] as $event) {
                     $subscriber->addTag('doctrine.event_listener', ['event' => $event]);
                     $subscriber->addTag('doctrine_mongodb.odm.event_listener', ['event' => $event]);
                 }
