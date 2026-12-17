@@ -15,6 +15,7 @@ use Meilisearch\Bundle\Tests\Entity\Article;
 use Meilisearch\Bundle\Tests\Entity\ObjectId\DummyObjectId;
 use Meilisearch\Bundle\Tests\Entity\Page;
 use Meilisearch\Client;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -57,6 +58,22 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
 
         // The cost of opting out of a shared index, stated: nothing narrows this search, so it
         // answers with the sibling's documents as well.
+        self::assertArrayNotHasKey('filter', $this->sentBodies[1]);
+    }
+
+    /**
+     * A similar-documents search is a read, so it is narrowed like search() rather than refused
+     * like clear()/delete()/removeBy(): the configuration that opted out keeps answering with
+     * its sibling's documents, and the one that scopes stays narrowed to its own.
+     */
+    public function testEachConfigurationSearchesSimilarDocumentsThroughItsOwnScoping(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $manager->searchSimilar(Article::class, new SimilarDocumentsQuery(1, 'manual'));
+        $manager->searchSimilar(Page::class, new SimilarDocumentsQuery(1, 'manual'));
+
+        self::assertSame([self::ARTICLE_FILTER], $this->sentBodies[0]['filter'] ?? null);
         self::assertArrayNotHasKey('filter', $this->sentBodies[1]);
     }
 
@@ -198,9 +215,11 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
                 ? json_decode($body, true, 512, \JSON_THROW_ON_ERROR)
                 : [];
 
-            $payload = str_ends_with($path, '/search')
-                ? ['indexUid' => 'app_content', 'hits' => [], 'query' => '', 'processingTimeMs' => 1, 'limit' => 20, 'offset' => 0, 'estimatedTotalHits' => 0]
-                : ['taskUid' => 1, 'indexUid' => 'app_content', 'status' => 'enqueued', 'type' => 'documentAdditionOrUpdate', 'enqueuedAt' => '2026-01-01T00:00:00Z'];
+            $payload = match (true) {
+                str_ends_with($path, '/similar') => ['hits' => [], 'id' => '1', 'processingTimeMs' => 1, 'limit' => 20, 'offset' => 0, 'estimatedTotalHits' => 0],
+                str_ends_with($path, '/search') => ['indexUid' => 'app_content', 'hits' => [], 'query' => '', 'processingTimeMs' => 1, 'limit' => 20, 'offset' => 0, 'estimatedTotalHits' => 0],
+                default => ['taskUid' => 1, 'indexUid' => 'app_content', 'status' => 'enqueued', 'type' => 'documentAdditionOrUpdate', 'enqueuedAt' => '2026-01-01T00:00:00Z'],
+            };
 
             return new MockResponse(json_encode($payload, \JSON_THROW_ON_ERROR), ['response_headers' => ['content-type' => 'application/json']]);
         });

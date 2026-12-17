@@ -19,6 +19,7 @@ use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchableObject;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Contracts\FacetSearchQuery;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Exceptions\ExceptionInterface;
 use Meilisearch\Search\FacetSearchResult;
@@ -351,9 +352,10 @@ final class MeilisearchManager implements SearchManagerInterface
         $response['raw'] = $response;
         $hits = $response[self::RESULT_KEY_HITS];
 
-        // A multi search result names the index it came from. Keep it in the raw response and
-        // drop it from the named arguments, which SearchResults has no field for.
-        unset($response['indexUid']);
+        // A multi search result names the index it came from, and a similar-documents response
+        // names the document the neighbours are of and counts them itself. Keep them in the raw
+        // response and drop them from the named arguments, which SearchResults has no field for.
+        unset($response['indexUid'], $response['id'], $response['hitsCount'], $response['performanceDetails']);
 
         if ([] === $hits) {
             return new SearchResults(...$response);
@@ -441,6 +443,34 @@ final class MeilisearchManager implements SearchManagerInterface
         }
 
         return $this->engine->facetSearch($this->searchableAs($className), $query);
+    }
+
+    /**
+     * @param class-string<T> $className
+     *
+     * @return SearchResults<T>
+     *
+     * @template T of object
+     */
+    public function searchSimilar(string $className, SimilarDocumentsQuery $query): SearchResults
+    {
+        $this->assertIsSearchable($className);
+
+        $classFilter = $this->classFilter($className);
+
+        if (null !== $classFilter) {
+            $query = clone $query;
+            $existing = $query->toArray()['filter'] ?? [];
+            $query->setFilter([...$existing, $classFilter]);
+        }
+
+        $result = $this->engine->searchSimilarDocuments($this->searchableAs($className), $query);
+
+        // A similar-documents response carries no query string - it is keyed on the document the
+        // neighbours are of, which stays in the raw response. SearchResults names that field, so
+        // it is filled with the same empty string an unqualified search() uses.
+        /** @var SearchResults<T> */
+        return $this->hydrate($className, ['query' => ''] + $result->toArray());
     }
 
     public function count(string $className, string $query = '', array $searchParams = []): int

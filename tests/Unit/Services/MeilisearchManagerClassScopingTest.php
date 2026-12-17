@@ -18,6 +18,7 @@ use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Bundle\Tests\Entity\Publishable;
 use Meilisearch\Client;
 use Meilisearch\Contracts\FacetSearchQuery;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -153,6 +154,38 @@ final class MeilisearchManagerClassScopingTest extends TestCase
             ['genre = pop', ['a = 1', 'b = 2']],
             ['genre = pop', ['a = 1', 'b = 2'], self::ARTICLE_FILTER],
         ];
+    }
+
+    public function testSearchSimilarIsScopedAndLeavesUnscopedIndexUntouched(): void
+    {
+        $manager = $this->createManager();
+
+        $manager->searchSimilar(Article::class, new SimilarDocumentsQuery(1, 'manual'));
+        $manager->searchSimilar(Post::class, new SimilarDocumentsQuery(1, 'manual'));
+
+        self::assertSame([self::ARTICLE_FILTER], $this->sentBodies[0]['filter']);
+        self::assertArrayNotHasKey('filter', $this->sentBodies[1]);
+    }
+
+    /**
+     * @param list<non-empty-string|list<non-empty-string>>|null $callerFilter
+     * @param list<non-empty-string|list<non-empty-string>>      $expected
+     */
+    #[DataProvider('provideCallerFacetFilters')]
+    public function testSearchSimilarPreservesCallerFiltersWithoutMutatingTheQuery(?array $callerFilter, array $expected): void
+    {
+        $query = new SimilarDocumentsQuery(1, 'manual');
+
+        if (null !== $callerFilter) {
+            $query->setFilter($callerFilter);
+        }
+
+        $before = $query->toArray();
+
+        $this->createManager()->searchSimilar(Article::class, $query);
+
+        self::assertSame($expected, $this->sentBodies[0]['filter']);
+        self::assertSame($before, $query->toArray());
     }
 
     public function testEveryMultiSearchQueryIsScopedByItsOwnClass(): void
@@ -467,6 +500,14 @@ final class MeilisearchManagerClassScopingTest extends TestCase
                     'processingTimeMs' => 1,
                 ],
                 str_ends_with($path, '/search') => self::searchResponse('app_content', $this->sentBodies[array_key_last($this->sentBodies)]),
+                str_ends_with($path, '/similar') => [
+                    'hits' => [],
+                    'id' => '1',
+                    'processingTimeMs' => 1,
+                    'limit' => 20,
+                    'offset' => 0,
+                    'estimatedTotalHits' => 0,
+                ],
                 default => [
                     'taskUid' => 1,
                     'indexUid' => 'app_content',
