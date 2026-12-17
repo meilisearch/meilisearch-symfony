@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Meilisearch\Bundle\DependencyInjection;
 
 use Meilisearch\Bundle\SearchableObject;
+use Meilisearch\Endpoints\Index;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeDefinition;
 use Symfony\Component\Config\Definition\Builder\ScalarNodeDefinition;
@@ -291,11 +292,33 @@ final class Configuration implements ConfigurationInterface
         ;
         self::finalizeStructuredNode($typoTolerance, 'typoTolerance');
 
+        if (self::clientCanUpdateWordPosition()) {
+            $wordPosition = $settings->arrayNode('wordPosition');
+            $wordPosition
+                ->children()
+                    ->booleanNode('enabled')->end()
+                ->end()
+                ->append(self::serviceNode())
+            ;
+            self::finalizeStructuredNode($wordPosition, 'wordPosition');
+        }
+
         $settings->variableNode('chat')
             ->info('Passed through as given: the chat shape is open-ended and versioned by the engine.')
         ->end();
 
         return $node;
+    }
+
+    /**
+     * Only a client with `updateWordPosition()` can update it: no 1.x release has one, nor 2.0 up to
+     * beta.8. Elsewhere the setting stays undeclared and is rejected as an unrecognized option when
+     * the container is built. Reflection rather than method_exists(), which static analysis folds
+     * into a constant for whichever client is installed.
+     */
+    private static function clientCanUpdateWordPosition(): bool
+    {
+        return class_exists(Index::class) && (new \ReflectionClass(Index::class))->hasMethod('updateWordPosition');
     }
 
     /**
