@@ -128,6 +128,21 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
         $manager->delete(Page::class);
     }
 
+    /**
+     * `Page` is no subclass of `Article` - the two share the index by declaring the same name -
+     * so the refusal names the configuration it is shared with instead of explaining the
+     * sharing as a class hierarchy (`meilisearch/meilisearch-symfony#514`).
+     */
+    public function testRefusingToDeleteAnIndexSharedByNameNamesTheSharerRatherThanAHierarchy(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: true);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot delete the index of "'.Article::class.'": the same index is also configured for "'.Page::class.'".');
+
+        $manager->delete(Article::class);
+    }
+
     public function testTheConfigurationThatOptedOutCannotRemoveByFilterFromAnIndexItsSiblingScopes(): void
     {
         $manager = $this->manager(scopeArticle: true, scopePage: false);

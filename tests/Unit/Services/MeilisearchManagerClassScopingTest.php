@@ -194,12 +194,33 @@ final class MeilisearchManagerClassScopingTest extends TestCase
         self::assertSame(['DELETE /indexes/app_posts/documents'], $this->sentRequests);
     }
 
+    /**
+     * The hierarchy wording, pinned where it is the truth: `Article` owns no configuration of
+     * its own and rides on `ContentItem`'s, so the sharers really are that class's subclasses.
+     */
     public function testDeletingAnIndexSharedWithSiblingsIsRefused(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Cannot delete the index of "'.Article::class.'"');
+        $this->expectExceptionMessage('Cannot delete the index of "'.Article::class.'": it is shared with the other subclasses of "'.ContentItem::class.'".');
 
         $this->createManager()->delete(Article::class);
+    }
+
+    /**
+     * One class declaring the same index name twice: the count that refuses the delete is of
+     * configurations, so it reaches two, but there is no other class to name.
+     */
+    public function testDeletingAnIndexOneClassDeclaredTwiceNamesNoSharer(): void
+    {
+        $manager = $this->createManager([
+            $this->index('content', ContentItem::class, '_meilisearch_class'),
+            $this->index('content', ContentItem::class, '_meilisearch_class'),
+        ]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot delete the index of "'.ContentItem::class.'": the index "content" is declared more than once.');
+
+        $manager->delete(ContentItem::class);
     }
 
     public function testDeletingTheIndexOfTheClassItWasConfiguredForIsAllowed(): void
