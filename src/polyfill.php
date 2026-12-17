@@ -638,7 +638,7 @@ namespace Meilisearch\Contracts\TaskDetails {
     if (!class_exists(DocumentEditionDetails::class)) {
         /**
          * @implements TaskDetails<array{
-         *     context: array<non-empty-string, scalar|null>,
+         *     context: array<non-empty-string, scalar|null>|null,
          *     deletedDocuments: non-negative-int|null,
          *     editedDocuments: non-negative-int|null,
          *     function: string|null,
@@ -648,10 +648,10 @@ namespace Meilisearch\Contracts\TaskDetails {
         final class DocumentEditionDetails implements TaskDetails
         {
             /**
-             * @param array<non-empty-string, scalar|null> $context
+             * @param array<non-empty-string, scalar|null>|null $context the engine reports an edit made without a context as null
              */
             public function __construct(
-                public readonly array $context,
+                public readonly ?array $context,
                 public readonly ?int $deletedDocuments,
                 public readonly ?int $editedDocuments,
                 public readonly ?string $function,
