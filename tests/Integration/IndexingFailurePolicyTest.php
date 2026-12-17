@@ -13,12 +13,12 @@ use Meilisearch\Exceptions\CommunicationException;
 use Psr\Log\NullLogger;
 
 /**
- * These events run inside the flush and before the commit, so the policy decides whether a
- * Meilisearch outage costs the write as well as the indexing.
+ * Indexing runs once the flush has finished, which is after the commit, so the policy decides
+ * how loudly a Meilisearch outage is reported rather than whether the write survives it.
  */
 final class IndexingFailurePolicyTest extends BaseKernelTestCase
 {
-    public function testThrowCostsTheWriteAndClosesTheObjectManager(): void
+    public function testThrowReachesTheCallerWithTheWriteAlreadyCommitted(): void
     {
         $this->listenWithPolicy('throw');
 
@@ -32,8 +32,12 @@ final class IndexingFailurePolicyTest extends BaseKernelTestCase
         }
 
         self::assertInstanceOf(CommunicationException::class, $thrown);
-        self::assertSame(0, $this->countRows(), 'the insert is rolled back');
-        self::assertFalse($this->entityManager->isOpen(), 'and the object manager is closed');
+
+        // Indexing happens once the flush has finished, which is after the commit, so "throw" is
+        // still loud but no longer costs the write. From postPersist it did both: the insert was
+        // rolled back and the object manager was closed.
+        self::assertSame(1, $this->countRows());
+        self::assertTrue($this->entityManager->isOpen());
     }
 
     public function testLogLetsTheWriteCommitAndKeepsTheObjectManagerUsable(): void
@@ -77,7 +81,7 @@ final class IndexingFailurePolicyTest extends BaseKernelTestCase
         $searchManager->method('index')->willThrowException(new CommunicationException('Meilisearch is unreachable'));
 
         $this->entityManager->getEventManager()->addEventListener(
-            [Events::postPersist],
+            [Events::postPersist, Events::postFlush],
             new DoctrineEventSubscriber($searchManager, $policy, new NullLogger()),
         );
     }

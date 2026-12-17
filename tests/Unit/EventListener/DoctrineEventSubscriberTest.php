@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\Tests\Unit\EventListener;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\OnClearEventArgs;
+use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
-use Doctrine\Persistence\ObjectManager;
 use Meilisearch\Bundle\EventListener\DoctrineEventSubscriber;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Bundle\Tests\Entity\Post;
@@ -33,31 +35,46 @@ final class DoctrineEventSubscriberTest extends TestCase
      */
     private array $logCalls = [];
 
+    private EntityManagerInterface $manager;
+
+    protected function setUp(): void
+    {
+        $this->manager = $this->createStub(EntityManagerInterface::class);
+    }
+
     public function testAPersistDoesNotAskForRemoval(): void
     {
         $post = new Post('A new post');
 
-        $this->createSubscriber()->postPersist($this->createEventArgs($post));
+        $subscriber = $this->createSubscriber();
+        $subscriber->postPersist($this->createEventArgs($post));
 
-        self::assertSame([[$post]], $this->indexCalls, 'a persist has nothing in the index to remove');
+        self::assertSame([], $this->indexCalls, 'nothing is indexed until the flush has finished');
+
+        $this->endFlush($subscriber);
+
+        self::assertSame([[[$post]]], $this->indexCalls, 'a persist has nothing in the index to remove');
     }
 
     public function testAnUpdateAsksForRemoval(): void
     {
         $post = new Post('An updated post');
 
-        $this->createSubscriber()->postUpdate($this->createEventArgs($post));
+        $subscriber = $this->createSubscriber();
+        $subscriber->postUpdate($this->createEventArgs($post));
+        $this->endFlush($subscriber);
 
-        self::assertSame([[$post, true]], $this->indexCalls);
+        self::assertSame([[[$post], true]], $this->indexCalls);
     }
 
     public function testAFailureIsThrownByDefault(): void
     {
         $subscriber = $this->createFailingSubscriber();
+        $subscriber->postPersist($this->createEventArgs(new Post('A post')));
 
         $this->expectException(CommunicationException::class);
 
-        $subscriber->postPersist($this->createEventArgs(new Post('A post')));
+        $this->endFlush($subscriber);
     }
 
     public function testLogRecordsTheFailureAndLetsTheWriteStand(): void
@@ -65,9 +82,11 @@ final class DoctrineEventSubscriberTest extends TestCase
         $subscriber = $this->createFailingSubscriber('log', $this->createLogger());
 
         $subscriber->postPersist($this->createEventArgs(new Post('A post')));
+        $this->endFlush($subscriber);
 
         self::assertCount(1, $this->logCalls);
-        self::assertSame(Post::class, $this->logCalls[0]['context']['class']);
+        self::assertSame([Post::class], $this->logCalls[0]['context']['classes']);
+        self::assertSame(1, $this->logCalls[0]['context']['count']);
         self::assertSame('Indexing', $this->logCalls[0]['context']['operation']);
         self::assertInstanceOf(CommunicationException::class, $this->logCalls[0]['context']['exception']);
     }
@@ -77,13 +96,16 @@ final class DoctrineEventSubscriberTest extends TestCase
         $subscriber = $this->createFailingSubscriber('ignore', $this->createLogger());
 
         $subscriber->postPersist($this->createEventArgs(new Post('A post')));
+        $this->endFlush($subscriber);
 
         self::assertSame([], $this->logCalls);
     }
 
     public function testAnUpdateFailureIsPoliciedToo(): void
     {
-        $this->createFailingSubscriber('log', $this->createLogger())->postUpdate($this->createEventArgs(new Post('A post')));
+        $subscriber = $this->createFailingSubscriber('log', $this->createLogger());
+        $subscriber->postUpdate($this->createEventArgs(new Post('A post')));
+        $this->endFlush($subscriber);
 
         self::assertCount(1, $this->logCalls);
         self::assertSame('Indexing', $this->logCalls[0]['context']['operation']);
@@ -103,12 +125,13 @@ final class DoctrineEventSubscriberTest extends TestCase
         $searchManager->method('index')->willThrowException(new \RuntimeException('a bug in a normalizer, say'));
 
         $subscriber = new DoctrineEventSubscriber($searchManager, 'ignore');
+        $subscriber->postPersist($this->createEventArgs(new Post('A post')));
 
         // The policy answers for Meilisearch being unreachable or refusing, not for every
         // exception the indexing path can raise.
         $this->expectException(\RuntimeException::class);
 
-        $subscriber->postPersist($this->createEventArgs(new Post('A post')));
+        $this->endFlush($subscriber);
     }
 
     /**
@@ -121,6 +144,44 @@ final class DoctrineEventSubscriberTest extends TestCase
         $searchManager->method('remove')->willThrowException(new CommunicationException('Meilisearch is unreachable'));
 
         return new DoctrineEventSubscriber($searchManager, $policy, $logger);
+    }
+
+    public function testAnEntitySeenTwiceInOneFlushIsIndexedOnce(): void
+    {
+        $subscriber = $this->createSubscriber();
+        $args = $this->createEventArgs($post = new Post('A post'));
+
+        $subscriber->postPersist($args);
+        $subscriber->postPersist($args);
+        $this->endFlush($subscriber);
+
+        self::assertSame([[[$post]]], $this->indexCalls);
+    }
+
+    public function testClearingTheObjectManagerDropsWhatItHadBuffered(): void
+    {
+        $subscriber = $this->createSubscriber();
+        $subscriber->postPersist($this->createEventArgs(new Post('A post')));
+
+        // The entities are detached, so indexing them after the clear would read a different
+        // object graph than the flush wrote.
+        $subscriber->onClear(new OnClearEventArgs($this->manager));
+        $this->endFlush($subscriber);
+
+        self::assertSame([], $this->indexCalls);
+    }
+
+    public function testResetDropsEveryBuffer(): void
+    {
+        $subscriber = $this->createSubscriber();
+        $subscriber->postPersist($this->createEventArgs(new Post('A post')));
+
+        // A long-running worker reuses the subscriber, so a flush that failed must not have its
+        // entities indexed by the next request's flush.
+        $subscriber->reset();
+        $this->endFlush($subscriber);
+
+        self::assertSame([], $this->indexCalls);
     }
 
     private function createLogger(): LoggerInterface
@@ -146,10 +207,19 @@ final class DoctrineEventSubscriberTest extends TestCase
     }
 
     /**
-     * @return LifecycleEventArgs<ObjectManager>
+     * @return LifecycleEventArgs<EntityManagerInterface>
      */
     private function createEventArgs(object $entity): LifecycleEventArgs
     {
-        return new LifecycleEventArgs($entity, $this->createStub(ObjectManager::class));
+        return new LifecycleEventArgs($entity, $this->manager);
+    }
+
+    /**
+     * Nothing is indexed until the flush has finished, so every test that expects a call has to
+     * end the flush.
+     */
+    private function endFlush(DoctrineEventSubscriber $subscriber): void
+    {
+        $subscriber->postFlush(new PostFlushEventArgs($this->manager));
     }
 }
