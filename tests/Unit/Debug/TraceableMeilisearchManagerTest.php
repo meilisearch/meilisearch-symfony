@@ -13,6 +13,7 @@ use Meilisearch\Bundle\Tests\Entity\Image;
 use Meilisearch\Bundle\Tests\Entity\Movie;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Contracts\FacetSearchQuery;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Search\FacetSearchResult;
 use PHPUnit\Framework\TestCase;
@@ -210,6 +211,33 @@ final class TraceableMeilisearchManagerTest extends TestCase
         self::assertSame('rom', $calls[0]['query']);
         self::assertSame(['facetName' => 'genre'], $calls[0]['params']);
         self::assertSame('2 facet hit(s)', $calls[0]['result']);
+    }
+
+    /**
+     * The document the neighbours are of is what the search looked for, so it goes in the query
+     * column - the panel would otherwise show a similar-documents call with nothing in it.
+     */
+    public function testASimilarDocumentsSearchIsRecordedByTheDocumentItStartedFrom(): void
+    {
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->method('searchSimilar')->willReturn(new SearchResults(
+            hits: [new Movie('a title'), new Movie('another title')],
+            query: '',
+            processingTimeMs: 1,
+        ));
+
+        $manager = new TraceableMeilisearchManager($inner);
+        $manager->searchSimilar(Movie::class, (new SimilarDocumentsQuery('42', 'manual'))->setLimit(5));
+
+        $calls = $manager->getCalls();
+
+        self::assertSame('searchSimilar', $calls[0]['method']);
+        self::assertSame(['movies'], $calls[0]['indexes']);
+        self::assertSame('42', $calls[0]['query']);
+        self::assertSame(['embedder' => 'manual', 'limit' => 5], $calls[0]['params']);
+        self::assertSame('2 hit(s)', $calls[0]['result']);
     }
 
     public function testAnEntityThatIsNotIndexedIsNotNamed(): void

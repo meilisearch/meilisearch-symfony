@@ -8,11 +8,13 @@ use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Client;
 use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Http;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Endpoints\Index;
 use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Exceptions\TimeOutException;
 use Meilisearch\Search\FacetSearchResult;
+use Meilisearch\Search\SimilarDocumentsSearchResult;
 
 use function Meilisearch\partial;
 
@@ -230,6 +232,18 @@ final class Engine
     public function facetSearch(string $indexUid, FacetSearchQuery $query): FacetSearchResult
     {
         return $this->client->index($indexUid)->facetSearch($query);
+    }
+
+    /**
+     * Search the index for the documents nearest the one the query names.
+     *
+     * @param non-empty-string $indexUid
+     *
+     * @throws ApiException
+     */
+    public function searchSimilarDocuments(string $indexUid, SimilarDocumentsQuery $query): SimilarDocumentsSearchResult
+    {
+        return $this->client->index($indexUid)->searchSimilarDocuments($query);
     }
 
     /**
