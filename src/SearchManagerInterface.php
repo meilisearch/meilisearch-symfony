@@ -83,6 +83,37 @@ interface SearchManagerInterface
     public function removeBy(string $className, string|array $filter): Task;
 
     /**
+     * Edit the documents of a class in place, with a function evaluated on the server.
+     *
+     * The function reads and writes the indexed DOCUMENT, so what it writes is only as durable
+     * as the next reindex: a field a normalizer also produces is overwritten the next time the
+     * entity is indexed. It is meant for values the database does not own.
+     *
+     * `$options` takes Meilisearch's own `filter` and `context`. The filter attributes must be
+     * in the index's filterableAttributes. What leaving the filter out reaches depends on who
+     * else writes to the index. A configuration that is not class scoped, sharing its index with
+     * a sibling configuration that is, is refused outright. A class that owns its index gets no
+     * class filter added, because every document in that index is already its own. A class that
+     * does not own it - a subclass of a class-scoped hierarchy, or a configuration sharing an
+     * index name with another - has the class filter added here when the index is class scoped,
+     * and so edits its own documents only. On an index shared by configurations that are NONE of
+     * them class scoped there is no class filter to add, so the edit reaches every document in
+     * the index, the siblings' included.
+     *
+     * The feature is experimental on the Meilisearch side and has to be enabled on the instance,
+     * through `PATCH /experimental-features` with `editDocumentsByFunction`. Until it is, the
+     * engine answers `feature_not_enabled` and that error is raised as it is.
+     *
+     * @param class-string     $className
+     * @param non-empty-string $function
+     * @param array<mixed>     $options
+     *
+     * @throws NotSearchableException
+     * @throws ExceptionInterface
+     */
+    public function updateByFunction(string $className, string $function, array $options = []): Task;
+
+    /**
      * Run several searches in one request, one result per query, in the order given.
      *
      * @param list<SearchQuery> $queries

@@ -128,6 +128,35 @@ final class MeilisearchManagerConflictingScopingTest extends TestCase
         $manager->delete(Page::class);
     }
 
+    /**
+     * The same hole as `removeBy()`, and wider: `updateByFunction()` with no filter edits every
+     * document of the index, so an unscoped configuration would rewrite its scoped sibling's
+     * documents without naming them.
+     */
+    public function testTheConfigurationThatOptedOutCannotEditByFunctionOnAnIndexItsSiblingScopes(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Cannot edit documents by function for "'.Page::class.'"');
+
+        $manager->updateByFunction(Page::class, 'doc.title = "rewritten"');
+    }
+
+    /**
+     * Control: the scoped side is not refused, and its edit carries its own class filter, so it
+     * never reaches the sibling it is protected from.
+     */
+    public function testTheScopedConfigurationEditsOnlyItsOwnDocuments(): void
+    {
+        $manager = $this->manager(scopeArticle: true, scopePage: false);
+
+        $manager->updateByFunction(Article::class, 'doc.title = "rewritten"');
+
+        self::assertSame(['POST /indexes/app_content/documents/edit'], $this->sentRequests);
+        self::assertSame(self::ARTICLE_FILTER, $this->sentBodies[0]['filter'] ?? null);
+    }
+
     public function testTheConfigurationThatOptedOutCannotRemoveByFilterFromAnIndexItsSiblingScopes(): void
     {
         $manager = $this->manager(scopeArticle: true, scopePage: false);
