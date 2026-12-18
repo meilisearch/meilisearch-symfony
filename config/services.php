@@ -18,6 +18,7 @@ use Meilisearch\Bundle\Command\MeilisearchSnapshotCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchStatsCommand;
 use Meilisearch\Bundle\Command\MeilisearchUpdateSettingsCommand;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistry;
+use Meilisearch\Bundle\EventListener\DeprecatedCommandAliasListener;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
 use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\Identifier\DefaultIdNormalizer;
@@ -200,6 +201,9 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.event_dispatcher'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:update-settings', 'description' => 'Push settings to meilisearch']);
+
+    $services->set('meilisearch.deprecated_command_alias_listener', DeprecatedCommandAliasListener::class)
+        ->tag('kernel.event_listener', ['event' => 'console.command', 'method' => 'onConsoleCommand']);
 
     $services->set(UnixTimestampNormalizer::class)
         ->tag('serializer.normalizer');
