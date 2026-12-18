@@ -30,6 +30,8 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  */
 final class MeilisearchManager implements SearchManagerInterface
 {
+    private const SEARCH_PARAM_ATTRIBUTES_TO_RETRIEVE = 'attributesToRetrieve';
+
     private Collection $configuration;
 
     /**
@@ -294,7 +296,7 @@ final class MeilisearchManager implements SearchManagerInterface
     ): SearchResults {
         $this->assertIsSearchable($className);
 
-        $response = $this->engine->search($query, $this->searchableAs($className), $this->applyClassFilter($className, $searchParams) + ['limit' => $this->configuration->get('nbResults')]);
+        $response = $this->engine->search($query, $this->searchableAs($className), $this->hydratingSearchParams($className, $searchParams) + ['limit' => $this->configuration->get('nbResults')]);
 
         /** @var SearchResults<T> */
         return $this->hydrate($className, $response);
@@ -318,7 +320,7 @@ final class MeilisearchManager implements SearchManagerInterface
             $this->assertIsSearchable($searchQuery->className);
 
             $payloads[] = ['indexUid' => $this->searchableAs($searchQuery->className), 'q' => $searchQuery->query]
-                + $this->applyClassFilter($searchQuery->className, $searchQuery->searchParams)
+                + $this->hydratingSearchParams($searchQuery->className, $searchQuery->searchParams)
                 + ['limit' => $this->configuration->get('nbResults')];
         }
 
@@ -628,6 +630,35 @@ final class MeilisearchManager implements SearchManagerInterface
      *
      * @return array<mixed>
      */
+    /**
+     * The search parameters of a path that hydrates. hydrate() identifies each hit by the
+     * configured primary key, and the engine honours a projection exactly as given, so a
+     * projection that leaves the key out would return hits that cannot be identified and are
+     * dropped one by one. rawSearch() and count() do not hydrate and keep the projection as the
+     * caller wrote it.
+     *
+     * @param class-string         $className
+     * @param array<string, mixed> $searchParams
+     *
+     * @return array<string, mixed>
+     */
+    private function hydratingSearchParams(string $className, array $searchParams): array
+    {
+        $projection = $searchParams[self::SEARCH_PARAM_ATTRIBUTES_TO_RETRIEVE] ?? null;
+
+        // No projection means every attribute comes back, the key among them. A projection of
+        // ['*'] says the same thing explicitly.
+        if (\is_array($projection) && !\in_array('*', $projection, true)) {
+            $primaryKey = $this->indexConfig($this->getBaseClassName($className))['primary_key'];
+
+            if (!\in_array($primaryKey, $projection, true)) {
+                $searchParams[self::SEARCH_PARAM_ATTRIBUTES_TO_RETRIEVE] = [...array_values($projection), $primaryKey];
+            }
+        }
+
+        return $this->applyClassFilter($className, $searchParams);
+    }
+
     private function applyClassFilter(string $className, array $searchParams): array
     {
         $filter = $this->classFilter($className);
