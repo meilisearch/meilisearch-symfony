@@ -16,6 +16,9 @@ use Meilisearch\Bundle\Command\MeilisearchKeyUpdateCommand;
 use Meilisearch\Bundle\Command\MeilisearchResetSettingsCommand;
 use Meilisearch\Bundle\Command\MeilisearchSnapshotCreateCommand;
 use Meilisearch\Bundle\Command\MeilisearchStatsCommand;
+use Meilisearch\Bundle\Command\MeilisearchTasksCancelCommand;
+use Meilisearch\Bundle\Command\MeilisearchTasksCommand;
+use Meilisearch\Bundle\Command\MeilisearchTasksDeleteCommand;
 use Meilisearch\Bundle\Command\MeilisearchUpdateSettingsCommand;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistry;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
@@ -166,6 +169,27 @@ return static function (ContainerConfigurator $container) {
             service('meilisearch.client'),
         ])
         ->tag('console.command', ['command' => 'meilisearch:reset-settings|meili:reset-settings', 'description' => 'Reset settings of the indexes']);
+
+    $services->set(MeilisearchTasksCommand::class)
+        ->args([
+            service('meilisearch.manager'),
+            service('meilisearch.engine'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:tasks|meili:tasks', 'description' => 'List the tasks the engine is working on or has finished']);
+
+    $services->set(MeilisearchTasksCancelCommand::class)
+        ->args([
+            service('meilisearch.manager'),
+            service('meilisearch.engine'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:tasks:cancel|meili:tasks:cancel', 'description' => 'Cancel the tasks that match the given filters']);
+
+    $services->set(MeilisearchTasksDeleteCommand::class)
+        ->args([
+            service('meilisearch.manager'),
+            service('meilisearch.engine'),
+        ])
+        ->tag('console.command', ['command' => 'meilisearch:tasks:delete|meili:tasks:delete', 'description' => 'Delete the finished tasks that match the given filters']);
 
     $services->set(MeilisearchKeyListCommand::class)
         ->args([service('meilisearch.key_manager')])
