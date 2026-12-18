@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Meilisearch\Bundle\Tests\Unit\Services;
 
 use Meilisearch\Bundle\Contracts\SearchQuery;
-use Meilisearch\Bundle\DataProvider\DataProviderInterface;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
 use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\Services\MeilisearchManager;
+use Meilisearch\Bundle\Tests\DataProvider\InMemoryDataProvider;
 use Meilisearch\Bundle\Tests\Entity\Post;
 use Meilisearch\Client;
 use PHPUnit\Framework\TestCase;
@@ -126,10 +126,9 @@ final class MeilisearchManagerProjectionTest extends TestCase
     {
         $post = new Post();
 
-        $dataProvider = $this->createStub(DataProviderInterface::class);
-        $dataProvider->method('loadByIdentifiers')->willReturn($loadable ? [$post] : []);
-        $dataProvider->method('getIdentifierValues')->willReturn(['id' => self::DOCUMENT_ID]);
-        $dataProvider->method('normalizeIdentifiers')->willReturn(self::DOCUMENT_ID);
+        // Not a stub: it answers only for the identifiers it is handed, so the id list hydrate()
+        // builds from the hits has to be right for the post to come back at all.
+        $dataProvider = new InMemoryDataProvider($loadable ? [self::DOCUMENT_ID => $post] : []);
 
         $registry = $this->createStub(DataProviderRegistryInterface::class);
         $registry->method('getDataProvider')->willReturn($dataProvider);
