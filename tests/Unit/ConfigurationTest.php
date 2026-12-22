@@ -13,6 +13,7 @@ use Symfony\Component\Config\Definition\Processor;
 final class ConfigurationTest extends KernelTestCase
 {
     use ConfigurationTestCaseTrait;
+    use WordPositionSupport;
 
     /**
      * @param array<mixed> $inputConfig
@@ -131,6 +132,87 @@ final class ConfigurationTest extends KernelTestCase
         ]);
 
         self::assertSame($expected, $processed['indices']['items']['settings']);
+    }
+
+    /**
+     * @param array<mixed> $settings
+     * @param array<mixed> $expected
+     */
+    #[DataProvider('dataTestProcessedWordPosition')]
+    public function testWordPositionIsProcessedWithoutLeakingUnsetOnes(array $settings, array $expected): void
+    {
+        self::skipUnlessTheClientCanUpdateWordPosition();
+
+        $processed = (new Processor())->processConfiguration(new Configuration(), self::configWithSettings($settings));
+
+        self::assertSame($expected, $processed['indices'][0]['settings']);
+    }
+
+    /**
+     * @param array<mixed> $settings
+     */
+    #[DataProvider('dataTestInvalidWordPosition')]
+    public function testAnInvalidWordPositionIsRejected(array $settings, string $expectedMessage): void
+    {
+        self::skipUnlessTheClientCanUpdateWordPosition();
+
+        $this->assertConfigurationIsInvalid(self::configWithSettings($settings), $expectedMessage);
+    }
+
+    public function testWordPositionIsUnrecognizedOnAClientThatCannotUpdateIt(): void
+    {
+        self::skipIfTheClientCanUpdateWordPosition();
+
+        $this->assertConfigurationIsInvalid(
+            self::configWithSettings(['wordPosition' => ['enabled' => false]]),
+            'Unrecognized option "wordPosition" under "meilisearch.indices.0.settings"'
+        );
+    }
+
+    /**
+     * @return iterable<array{settings: array<mixed>, expected: array<mixed>}>
+     */
+    public static function dataTestProcessedWordPosition(): iterable
+    {
+        yield 'a disabled word position is kept' => [
+            'settings' => ['wordPosition' => ['enabled' => false]],
+            'expected' => ['wordPosition' => ['enabled' => false]],
+        ];
+        yield 'an enabled word position is kept' => [
+            'settings' => ['wordPosition' => ['enabled' => true]],
+            'expected' => ['wordPosition' => ['enabled' => true]],
+        ];
+        yield 'a null child is omitted' => [
+            'settings' => ['wordPosition' => ['enabled' => null]],
+            'expected' => ['wordPosition' => []],
+        ];
+        yield 'word position may defer to a SettingsProvider' => [
+            'settings' => ['wordPosition' => ['_service' => '@App\\WordPosition']],
+            'expected' => ['wordPosition' => ['_service' => '@App\\WordPosition']],
+        ];
+    }
+
+    /**
+     * @return iterable<array{settings: array<mixed>, expectedMessage: string}>
+     */
+    public static function dataTestInvalidWordPosition(): iterable
+    {
+        yield 'a boolean where word position expects an array' => [
+            'settings' => ['wordPosition' => false],
+            'expectedMessage' => 'The "wordPosition" setting must be an array. Got: false.',
+        ];
+        yield 'a provider standing beside the word position it would provide' => [
+            'settings' => ['wordPosition' => ['_service' => '@App\\WordPosition', 'enabled' => false]],
+            'expectedMessage' => 'The "wordPosition" setting referencing a SettingsProvider holds "_service" alone',
+        ];
+        yield 'an unknown word position key' => [
+            'settings' => ['wordPosition' => ['disabled' => true]],
+            'expectedMessage' => 'Unrecognized option "disabled" under "meilisearch.indices.0.settings.wordPosition"',
+        ];
+        yield 'a word position enabled given something other than a boolean' => [
+            'settings' => ['wordPosition' => ['enabled' => 'yes']],
+            'expectedMessage' => 'Invalid type for path "meilisearch.indices.0.settings.wordPosition.enabled". Expected "bool"',
+        ];
     }
 
     /**
