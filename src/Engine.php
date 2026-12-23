@@ -6,9 +6,13 @@ namespace Meilisearch\Bundle;
 
 use Meilisearch\Bundle\Exception\LogicException;
 use Meilisearch\Client;
+use Meilisearch\Contracts\CancelTasksQuery;
+use Meilisearch\Contracts\DeleteTasksQuery;
 use Meilisearch\Contracts\FacetSearchQuery;
 use Meilisearch\Contracts\Http;
 use Meilisearch\Contracts\Task;
+use Meilisearch\Contracts\TasksQuery;
+use Meilisearch\Contracts\TasksResults;
 use Meilisearch\Endpoints\Index;
 use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Exceptions\TimeOutException;
@@ -332,6 +336,31 @@ final class Engine
         }
 
         return $id;
+    }
+
+    public function getTasks(TasksQuery $query): TasksResults
+    {
+        $results = $this->client->getTasks($query);
+
+        // The client answers with Task objects on one end of the constraint and raw arrays on the
+        // other, so the rows are wrapped here and every caller sees the same type.
+        return new TasksResults([
+            'results' => array_map($this->wrapTask(...), $results->getResults()),
+            'from' => $results->getFrom(),
+            'limit' => $results->getLimit(),
+            'next' => $results->getNext(),
+            'total' => $results->getTotal(),
+        ]);
+    }
+
+    public function cancelTasks(CancelTasksQuery $query): Task
+    {
+        return $this->wrapTask($this->client->cancelTasks($query));
+    }
+
+    public function deleteTasks(DeleteTasksQuery $query): Task
+    {
+        return $this->wrapTask($this->client->deleteTasks($query));
     }
 
     private function wrapTask(Task|array $task): Task
