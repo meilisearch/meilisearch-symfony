@@ -272,7 +272,7 @@ final class MeilisearchManager implements SearchManagerInterface
         $index = $this->indexConfig($className);
 
         if (null !== ($index['class_scoping_attribute'] ?? null) && !$this->ownsItsIndex($className)) {
-            throw new LogicException(\sprintf('Cannot delete the index of "%s": it is shared with the other subclasses of "%s". Use clear() to remove only its own documents, or deleteByIndexName() to drop the whole index.', $className, $index['class']));
+            throw new LogicException(\sprintf('Cannot delete the index of "%s": %s. Use clear() to remove only its own documents, or deleteByIndexName() to drop the whole index.', $className, $this->whyItsIndexIsShared($className)));
         }
 
         $this->assertCannotReachAScopedSibling($className, 'delete the index of', 'drop it with deleteByIndexName()');
@@ -547,6 +547,37 @@ final class MeilisearchManager implements SearchManagerInterface
             ->count();
 
         return 1 === $sharing;
+    }
+
+    /**
+     * Why $className does not own its index, worded for the sharing that actually holds: the
+     * configuration of a class it extends, or another one declaring the same index name. Only
+     * the first is a hierarchy, and saying so of the second names a relationship that does not
+     * exist (#514).
+     */
+    private function whyItsIndexIsShared(string $className): string
+    {
+        $index = $this->indexConfig($className);
+
+        if ($className !== $index['class']) {
+            return \sprintf('it is shared with the other subclasses of "%s"', $index['class']);
+        }
+
+        $sharers = [];
+
+        foreach ($this->getConfiguration()->get('indices') as $other) {
+            if ($other['name'] === $index['name'] && $other['class'] !== $className) {
+                $sharers[$other['class']] = $other['class'];
+            }
+        }
+
+        // One class declaring the same name twice reaches here with nobody to name: the count
+        // that refused the delete is of configurations, not of classes.
+        if ([] === $sharers) {
+            return \sprintf('the index "%s" is declared more than once', $index['name']);
+        }
+
+        return \sprintf('the same index is also configured for "%s"', implode('", "', $sharers));
     }
 
     /**
