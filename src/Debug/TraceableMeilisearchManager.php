@@ -8,6 +8,7 @@ use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Contracts\FacetSearchQuery;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Search\FacetSearchResult;
 use Symfony\Contracts\Service\ResetInterface;
@@ -124,6 +125,23 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
             fn (): FacetSearchResult => $this->inner->facetSearch($className, $query),
             $this->indexesOf($className),
             $facetQuery,
+            $params,
+        );
+    }
+
+    public function searchSimilar(string $className, SimilarDocumentsQuery $query): SearchResults
+    {
+        $params = $query->toArray();
+        // The document the neighbours are of is what this search looks for, so it belongs in the
+        // query column rather than a second time among the parameters.
+        $id = $params['id'];
+        unset($params['id']);
+
+        return $this->trace(
+            __FUNCTION__,
+            fn (): SearchResults => $this->inner->searchSimilar($className, $query),
+            $this->indexesOf($className),
+            (string) $id,
             $params,
         );
     }

@@ -9,6 +9,7 @@ use Meilisearch\Bundle\Exception\NotSearchableException;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Contracts\FacetSearchQuery;
+use Meilisearch\Contracts\SimilarDocumentsQuery;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Exceptions\ExceptionInterface;
 use Meilisearch\Search\FacetSearchResult;
@@ -145,6 +146,28 @@ interface SearchManagerInterface
      * @throws ExceptionInterface
      */
     public function facetSearch(string $className, FacetSearchQuery $query): FacetSearchResult;
+
+    /**
+     * Search the index of a class for the documents nearest one of its documents.
+     *
+     * The hits are hydrated into entities and ordered as the engine ranked them, the way
+     * search() returns them. The query names the document to find neighbours of by its
+     * Meilisearch document id, which for this bundle is the index's primary_key value, and the
+     * embedder to rank by; a filter it carries is narrowed to the class, never replaced.
+     *
+     * The index needs that embedder configured - an `embedders` key in the index's settings
+     * reaches it - and the engine answers with an error until it is.
+     *
+     * @param class-string<T> $className
+     *
+     * @return SearchResults<T>
+     *
+     * @throws NotSearchableException
+     * @throws ExceptionInterface
+     *
+     * @template T of object
+     */
+    public function searchSimilar(string $className, SimilarDocumentsQuery $query): SearchResults;
 
     /**
      * Counts every match, up to the index's `pagination.maxTotalHits` setting, 1000 by default.
