@@ -199,6 +199,35 @@ final class ClassScopingTest extends BaseKernelTestCase
         }
     }
 
+    /**
+     * End to end on a real shared index: the edit carries no filter of its own, and still only
+     * the article is rewritten. Without the class filter the function would reach every document
+     * in the index, the podcast included.
+     *
+     * A context is passed because the task is waited on - see `UpdateByFunctionTest` for why a
+     * contextless edit cannot be read back with the current client.
+     */
+    public function testUpdateByFunctionEditsOnlyItsOwnClassOfASharedIndex(): void
+    {
+        $this->enableExperimentalFeature('editDocumentsByFunction');
+        $this->indexOneOfEach();
+
+        $this->searchManager->updateByFunction(
+            Article::class,
+            'doc.title = context.title',
+            ['context' => ['title' => 'edited in place']],
+        )->wait();
+
+        self::assertSame(
+            ['edited in place'],
+            array_column($this->searchManager->rawSearch(Article::class, '')['hits'], 'title'),
+        );
+        self::assertSame(
+            ['A searchable podcast'],
+            array_column($this->searchManager->rawSearch(Podcast::class, '')['hits'], 'title'),
+        );
+    }
+
     public function testAnIndexThatOptedOutBehavesExactlyAsItDoesToday(): void
     {
         $this->entityManager->persist(new Post('A searchable post'));

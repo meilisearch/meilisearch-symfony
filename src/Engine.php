@@ -166,6 +166,20 @@ final class Engine
     }
 
     /**
+     * Edit the documents of an index in place, with a function evaluated on the server.
+     *
+     * @param non-empty-string $indexUid
+     * @param non-empty-string $function
+     * @param array<mixed>     $options
+     *
+     * @throws ApiException
+     */
+    public function updateDocumentsByFunction(string $indexUid, string $function, array $options = []): Task
+    {
+        return $this->wrapTask($this->client->index($indexUid)->updateDocumentsByFunction($function, $options));
+    }
+
+    /**
      * Clear the records of an index.
      * This method enables you to delete an index’s contents (records).
      * Will fail if the index does not exist.

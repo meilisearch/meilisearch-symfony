@@ -265,6 +265,30 @@ final class MeilisearchManager implements SearchManagerInterface
         return true;
     }
 
+    /**
+     * @param non-empty-string $function
+     * @param array<mixed>     $options
+     */
+    public function updateByFunction(string $className, string $function, array $options = []): Task
+    {
+        $this->assertIsSearchable($className);
+        $this->assertCannotReachAScopedSibling($className, 'edit documents by function for');
+
+        // An absent filter edits every document of the index, so a shared index is narrowed to
+        // this class where there is a class filter to narrow it with - the opposite of
+        // removeBy(), where leaving a filter out is not possible. A shared index that no
+        // configuration scopes has none, so the edit reaches its siblings; the scoped-sibling
+        // case is refused above. A blank filter is passed through so Meilisearch refuses it
+        // consistently, instead of becoming a filter matching all of $className.
+        if (!$this->ownsItsIndex($className)
+            && !(\array_key_exists('filter', $options) && $this->isBlankFilter($options['filter']))
+        ) {
+            $options = $this->applyClassFilter($className, $options);
+        }
+
+        return $this->engine->updateDocumentsByFunction($this->searchableAs($className), $function, $options);
+    }
+
     public function delete(string $className): Task
     {
         $this->assertIsSearchable($className);

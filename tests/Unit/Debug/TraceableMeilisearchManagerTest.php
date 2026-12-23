@@ -256,6 +256,33 @@ final class TraceableMeilisearchManagerTest extends TestCase
         ]);
     }
 
+    public function testItRecordsAnUpdateByFunctionCallAndPassesTheOptionsThrough(): void
+    {
+        $task = Task::fromArray([
+            'taskUid' => 1,
+            'status' => 'enqueued',
+            'type' => 'documentEdition',
+            'enqueuedAt' => '2026-12-10T00:00:00Z',
+        ]);
+
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->expects(self::once())
+            ->method('updateByFunction')
+            ->with(Movie::class, 'doc.genre = context.genre', ['filter' => 'genre = horror', 'context' => ['genre' => 'thriller']])
+            ->willReturn($task);
+
+        $manager = new TraceableMeilisearchManager($inner);
+        $manager->updateByFunction(Movie::class, 'doc.genre = context.genre', ['filter' => 'genre = horror', 'context' => ['genre' => 'thriller']]);
+
+        $calls = $manager->getCalls();
+
+        self::assertCount(1, $calls);
+        self::assertSame('updateByFunction', $calls[0]['method']);
+        self::assertSame(['movies'], $calls[0]['indexes']);
+    }
+
     public function testItRecordsARemoveByCallAndPassesTheFilterThrough(): void
     {
         $task = Task::fromArray([

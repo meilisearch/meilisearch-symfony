@@ -10,6 +10,7 @@ use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Client;
+use Meilisearch\Contracts\Http;
 use Meilisearch\Contracts\Task;
 use Meilisearch\Contracts\TasksQuery;
 use Meilisearch\Exceptions\ApiException;
@@ -61,6 +62,22 @@ abstract class BaseKernelTestCase extends KernelTestCase
             }
             $task->wait();
         }
+    }
+
+    /**
+     * Turn a Meilisearch experimental feature on for the instance the tests run against.
+     *
+     * The client has no endpoint for `/experimental-features` and Meilisearch has no startup
+     * flag for every feature, so the request goes through the client's own HTTP layer - the
+     * one `waitForAllTasks()` already reaches for.
+     */
+    protected function enableExperimentalFeature(string $feature): void
+    {
+        $http = (new \ReflectionObject($this->client))->getProperty('http')->getValue($this->client);
+
+        \assert($http instanceof Http);
+
+        $http->patch('/experimental-features', [$feature => true]);
     }
 
     private function cleanUp(): void
