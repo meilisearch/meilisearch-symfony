@@ -24,6 +24,15 @@ final class ConfigurationTest extends KernelTestCase
         $this->assertProcessedConfigurationEquals($inputConfig, $expectedConfig);
     }
 
+    public function testAnUnknownIndexingFailurePolicyIsRejected(): void
+    {
+        $this->assertConfigurationIsInvalid([
+            'meilisearch' => [
+                'on_indexing_failure' => 'retry',
+            ],
+        ], 'Permissible values: "throw", "log", "ignore"');
+    }
+
     #[DataProvider('dataTestSettingsDynamicCheckerInvalid')]
     public function testSettingsDynamicCheckerInvalid(mixed $value): void
     {
@@ -427,6 +436,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -458,6 +468,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -495,6 +506,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -596,6 +608,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -648,6 +661,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -701,6 +715,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -754,6 +769,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -782,6 +798,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'acme.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -813,6 +830,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -869,6 +887,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
@@ -913,6 +932,7 @@ final class ConfigurationTest extends KernelTestCase
                 'serializer' => 'serializer',
                 'doctrineSubscribedEvents' => ['postPersist', 'postUpdate', 'preRemove'],
                 'http_client' => 'psr18.http_client',
+                'on_indexing_failure' => 'throw',
                 'attribute_paths' => [],
                 'class_scoping' => [
                     'enabled' => false,
