@@ -482,4 +482,111 @@ Done!
 EOD, $commandTester->getDisplay());
         $this->assertSame(0, $return);
     }
+
+    public function testImportWithSwapFailsWhenAnIndexDoesNotExistYet(): void
+    {
+        $this->entityManager->persist(new Post());
+        $this->entityManager->flush();
+        $this->waitForAllTasks();
+        $this->searchManager->deleteByIndexName($this->prefixedIndexName)->wait();
+
+        $commandTester = new CommandTester($this->application->find('meilisearch:import'));
+        $exitCode = $commandTester->execute([
+            '--indices' => 'posts',
+            '--swap-indices' => true,
+            '--no-update-settings' => true,
+        ]);
+
+        self::assertStringContainsString('Indices couldn\'t be swapped: Index `'.$this->prefixedIndexName.'` not found.', $commandTester->getDisplay());
+        self::assertSame(1, $exitCode);
+
+        // What was imported is still there
+        self::assertSame(1, $this->client->index('_tmp_'.$this->prefixedIndexName)->search('')->getHitsCount());
+
+        $this->searchManager->deleteByIndexName('_tmp_'.$this->prefixedIndexName)->wait();
+    }
+
+    public function testASwapNeverPublishesDocumentsOfAnEarlierImport(): void
+    {
+        $removed = new Post();
+        $this->entityManager->persist($removed);
+        $this->entityManager->flush();
+        $this->importIntoATemporaryIndexThatStays();
+
+        $this->entityManager->remove($removed);
+        $this->entityManager->persist($current = new Post());
+        $this->entityManager->flush();
+        $this->waitForAllTasks();
+
+        self::assertSame(0, $this->importPostsWithSwap());
+        self::assertSame([$current->getId()], $this->importedPostIds());
+    }
+
+    public function testSkippingBatchesContinuesAnEarlierImportWithSwap(): void
+    {
+        $this->entityManager->persist($first = new Post());
+        $this->entityManager->flush();
+        $this->importIntoATemporaryIndexThatStays();
+
+        $this->entityManager->persist($second = new Post());
+        $this->entityManager->flush();
+        $this->waitForAllTasks();
+
+        self::assertSame(0, $this->importPostsWithSwap(['--batch-size' => '1', '--skip-batches' => '1']));
+        self::assertSame([$first->getId(), $second->getId()], $this->importedPostIds());
+    }
+
+    public function testALeftTemporaryIndexIsDeletedOncePerImport(): void
+    {
+        $this->entityManager->persist(new Tag(1));
+        $this->entityManager->persist(new Link(60, 'Test Link 60', 'http://link60', true));
+        $this->entityManager->flush();
+        $this->waitForAllTasks();
+        $temporaryIndex = $this->client->index('_tmp_'.$this->getPrefix().'tags');
+        $temporaryIndex->addDocuments([['objectID' => 99]], 'objectID');
+
+        $commandTester = new CommandTester($this->application->find('meilisearch:import'));
+        $exitCode = $commandTester->execute([
+            '--indices' => 'tags',
+            '--swap-indices' => true,
+            '--no-update-settings' => true,
+        ]);
+        $this->waitForAllTasks();
+
+        self::assertSame(0, $exitCode);
+        self::assertSame(2, $this->client->index($this->getPrefix().'tags')->search('')->getHitsCount());
+    }
+
+    private function importIntoATemporaryIndexThatStays(): void
+    {
+        $this->waitForAllTasks();
+        $this->searchManager->deleteByIndexName($this->prefixedIndexName)->wait();
+
+        self::assertSame(1, $this->importPostsWithSwap());
+        self::assertSame(1, $this->client->index('_tmp_'.$this->prefixedIndexName)->search('')->getHitsCount());
+    }
+
+    /**
+     * @param array<string, string> $options
+     */
+    private function importPostsWithSwap(array $options = []): int
+    {
+        return (new CommandTester($this->application->find('meilisearch:import')))->execute($options + [
+            '--indices' => 'posts',
+            '--swap-indices' => true,
+            '--no-update-settings' => true,
+        ]);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function importedPostIds(): array
+    {
+        $this->waitForAllTasks();
+        $ids = array_column($this->client->index($this->prefixedIndexName)->search('')->getHits(), 'id');
+        sort($ids);
+
+        return $ids;
+    }
 }

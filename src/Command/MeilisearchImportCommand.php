@@ -6,13 +6,17 @@ namespace Meilisearch\Bundle\Command;
 
 use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\DataProvider\DataProviderRegistryInterface;
+use Meilisearch\Bundle\Engine;
 use Meilisearch\Bundle\EventListener\ConsoleOutputSubscriber;
 use Meilisearch\Bundle\Exception\TaskException;
 use Meilisearch\Bundle\Model\Aggregator;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Bundle\Services\SettingsUpdater;
 use Meilisearch\Client;
+use Meilisearch\Contracts\Task;
+use Meilisearch\Contracts\TasksQuery;
 use Meilisearch\Contracts\TaskStatus;
+use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Exceptions\ExceptionInterface;
 use Meilisearch\Exceptions\TimeOutException;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -21,6 +25,8 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+
+use function Meilisearch\partial;
 
 #[AsCommand(name: 'meilisearch:import', description: 'Import given entity into search engine', aliases: ['meili:import'])]
 final class MeilisearchImportCommand extends IndexCommand
@@ -76,20 +82,36 @@ final class MeilisearchImportCommand extends IndexCommand
     {
         $this->eventDispatcher->addSubscriber(new ConsoleOutputSubscriber(new SymfonyStyle($input, $output)));
 
+        if (!$input->getOption('swap-indices')) {
+            return $this->import($input, $output, null);
+        }
+
+        $config = $this->searchManager->getConfiguration();
+        $initialPrefix = $config['prefix'] ?? '';
+        $config['prefix'] = self::TEMP_INDEX_PREFIX.$initialPrefix;
+
+        try {
+            return $this->import($input, $output, self::TEMP_INDEX_PREFIX);
+        } finally {
+            $config['prefix'] = $initialPrefix;
+        }
+    }
+
+    private function import(InputInterface $input, OutputInterface $output, ?string $prefix): int
+    {
         $indexes = $this->getEntitiesFromArgs($input, $output);
         $entitiesToIndex = $this->entitiesToIndex($indexes);
         $config = $this->searchManager->getConfiguration();
         $updateSettings = $input->getOption('update-settings');
         $batchSize = $input->getOption('batch-size') ?? '';
         $batchSize = \is_string($batchSize) && ctype_digit($batchSize) ? (int) $batchSize : $config->get('batchSize');
-        $swapIndices = $input->getOption('swap-indices');
         $responseTimeout = ((int) $input->getOption('response-timeout')) ?: self::DEFAULT_RESPONSE_TIMEOUT;
-        $initialPrefix = $config['prefix'] ?? '';
-        $prefix = null;
+        $skippedBatches = max(0, (int) $input->getOption('skip-batches'));
+        $indexPairs = null !== $prefix ? $this->indexPairs($indexes, $prefix) : [];
 
-        if ($swapIndices) {
-            $prefix = self::TEMP_INDEX_PREFIX;
-            $config['prefix'] = $prefix.($config['prefix'] ?? '');
+        // Skipping batches continues an earlier import, whose documents are in the temporary indices
+        if (0 === $skippedBatches) {
+            $this->deleteLeftTemporaryIndices($indexPairs);
         }
 
         /** @var array $index */
@@ -114,7 +136,7 @@ final class MeilisearchImportCommand extends IndexCommand
                 }
             }
 
-            $page = max(0, (int) $input->getOption('skip-batches'));
+            $page = $skippedBatches;
 
             if ($page > 0) {
                 $output->writeln(
@@ -159,10 +181,8 @@ final class MeilisearchImportCommand extends IndexCommand
             } while (\count($objects) >= $batchSize);
         }
 
-        if ($swapIndices) {
-            $this->swapIndices($indexes, $prefix, $output);
-
-            $config['prefix'] = $initialPrefix;
+        if (null !== $prefix && !$this->swapIndices($indexPairs, $responseTimeout, $output)) {
+            return self::FAILURE;
         }
 
         $output->writeln('<info>Done!</info>');
@@ -217,7 +237,10 @@ final class MeilisearchImportCommand extends IndexCommand
         return array_unique($indexes->all(), SORT_REGULAR);
     }
 
-    private function swapIndices(Collection $indexes, string $prefix, OutputInterface $output): void
+    /**
+     * @return list<array{non-empty-string, non-empty-string}> each temporary index and the index it is swapped with
+     */
+    private function indexPairs(Collection $indexes, string $prefix): array
     {
         $indexPairs = [];
 
@@ -232,9 +255,80 @@ final class MeilisearchImportCommand extends IndexCommand
             }
         }
 
+        return $indexPairs;
+    }
+
+    /**
+     * The temporary indices stay when an import stops or its swap does not succeed.
+     *
+     * The server runs tasks in order, so a swap that is still enqueued comes before the deletion.
+     *
+     * @param list<array{non-empty-string, non-empty-string}> $indexPairs
+     */
+    private function deleteLeftTemporaryIndices(array $indexPairs): void
+    {
+        foreach ($indexPairs as [$temporaryIndex]) {
+            // Deleting an index that does not exist would leave a failed task on the server
+            if ($this->hasUnfinishedTasks($temporaryIndex) || $this->indexExists($temporaryIndex)) {
+                $this->searchManager->deleteByIndexName($temporaryIndex);
+            }
+        }
+    }
+
+    /**
+     * @param non-empty-string $indexName
+     */
+    private function hasUnfinishedTasks(string $indexName): bool
+    {
+        $query = (new TasksQuery())
+            ->setIndexUids([$indexName])
+            ->setStatuses(['enqueued', 'processing'])
+            ->setLimit(1);
+
+        return [] !== $this->searchClient->getTasks($query)->getResults();
+    }
+
+    /**
+     * @param non-empty-string $indexName
+     */
+    private function indexExists(string $indexName): bool
+    {
+        try {
+            $this->searchClient->getRawIndex($indexName);
+        } catch (ApiException $e) {
+            if (404 === $e->httpStatus) {
+                return false;
+            }
+
+            throw $e;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param list<array{non-empty-string, non-empty-string}> $indexPairs
+     */
+    private function swapIndices(array $indexPairs, int $responseTimeout, OutputInterface $output): bool
+    {
         // swap indexes
         $output->writeln('<info>Swapping indices...</info>');
-        $this->searchClient->swapIndexes($indexPairs);
+
+        try {
+            $task = $this->wrapTask($this->searchClient->swapIndexes($indexPairs))->wait($responseTimeout);
+        } catch (TimeOutException) {
+            $output->writeln('<error>Timed out waiting for the swap, the task may still be running on the server. The temporary indices were not deleted.</error>');
+
+            return false;
+        }
+
+        // The temporary indices hold the only copy of what was just imported until the swap succeeds
+        if (TaskStatus::Succeeded !== $task->getStatus()) {
+            $output->writeln('<error>Indices couldn\'t be swapped: '.($task->getError()->message ?? 'the task was '.$task->getStatus()->value).' The temporary indices were not deleted.</error>');
+
+            return false;
+        }
+
         $output->writeln('<info>Indices swapped.</info>');
         $output->writeln('<info>Deleting temporary indices...</info>');
 
@@ -243,5 +337,18 @@ final class MeilisearchImportCommand extends IndexCommand
             $this->searchManager->deleteByIndexName($pair[0]);
             $output->writeln('<info>Deleted '.$pair[0].'</info>');
         }
+
+        return true;
+    }
+
+    private function wrapTask(Task|array $task): Task
+    {
+        if ($task instanceof Task) {
+            return $task;
+        }
+
+        $http = (new \ReflectionObject($this->searchClient))->getProperty('http')->getValue($this->searchClient);
+
+        return Task::fromArray($task, partial(Engine::waitTask(...), $http));
     }
 }
