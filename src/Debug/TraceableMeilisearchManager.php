@@ -45,9 +45,16 @@ final class TraceableMeilisearchManager implements SearchManagerInterface, Reset
         return $this->inner->getConfiguration();
     }
 
-    public function index(object|array $searchable): array
+    public function index(object|array $searchable/* , bool $removeUnindexable = false */): array
     {
-        return $this->trace(__FUNCTION__, fn (): array => $this->inner->index($searchable), $this->indexesOf($searchable));
+        $removeUnindexable = 2 <= \func_num_args() && (bool) func_get_arg(1);
+
+        return $this->trace(
+            __FUNCTION__,
+            // @phpstan-ignore arguments.count (BC layer, real parameter in the next major)
+            fn (): array => $this->inner->index($searchable, $removeUnindexable),
+            $this->indexesOf($searchable),
+        );
     }
 
     public function remove(object|array $searchable): array
