@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Meilisearch\Bundle\Tests\Unit\Debug;
 
+use Doctrine\Persistence\Event\LifecycleEventArgs;
+use Doctrine\Persistence\ObjectManager;
 use Meilisearch\Bundle\Collection;
 use Meilisearch\Bundle\Contracts\SearchQuery;
 use Meilisearch\Bundle\Debug\TraceableMeilisearchManager;
+use Meilisearch\Bundle\EventListener\DoctrineEventSubscriber;
 use Meilisearch\Bundle\Model\SearchResults;
 use Meilisearch\Bundle\SearchManagerInterface;
 use Meilisearch\Bundle\Tests\Entity\Image;
@@ -123,6 +126,42 @@ final class TraceableMeilisearchManagerTest extends TestCase
         self::assertSame(['movies'], $calls[1]['indexes']);
         self::assertNull($calls[0]['query']);
         self::assertSame('1 item(s)', $calls[0]['result']);
+    }
+
+    public function testAnUpdateStillAsksForTheRemovalOfAnUnindexableEntity(): void
+    {
+        $movie = new Movie('Tron');
+
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->expects(self::once())
+            ->method('index')
+            ->with($movie, true)
+            ->willReturn([['movies' => $this->task()]]);
+
+        // Through the listener, which is what passes the argument the interface does not declare.
+        (new DoctrineEventSubscriber(new TraceableMeilisearchManager($inner)))
+            ->postUpdate(new LifecycleEventArgs($movie, $this->createMock(ObjectManager::class)));
+    }
+
+    public function testIndexingAloneDoesNotAskForARemoval(): void
+    {
+        $movie = new Movie('Tron');
+
+        $inner = $this->createMock(SearchManagerInterface::class);
+        $inner->method('isSearchable')->willReturn(true);
+        $inner->method('searchableAs')->willReturn('movies');
+        $inner->expects(self::once())
+            ->method('index')
+            ->willReturnCallback(static function () use ($movie): array {
+                self::assertSame($movie, func_get_arg(0));
+                self::assertFalse(2 <= \func_num_args() && (bool) func_get_arg(1));
+
+                return [];
+            });
+
+        (new TraceableMeilisearchManager($inner))->index($movie);
     }
 
     public function testATaskIsDescribedByItsNumberAndStatus(): void
